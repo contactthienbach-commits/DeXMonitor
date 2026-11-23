@@ -31,7 +31,9 @@ data class MonitorStats(
     val gpuMhz: Int?,
     val gpuLoadPercent: Int?,
     val powerW: Float?,
-    val cpuEstimated: Boolean = false
+    val cpuEstimated: Boolean = false,
+    val thermalLevel: Int = -1,
+    val charging: String = "N/A"
 )
 
 /** Best-effort, permission-safe Android system metrics. Unreadable sysfs nodes remain N/A. */
@@ -61,10 +63,18 @@ class StatsReader(private val context: Context) {
             ?.takeIf { it > 0 }?.div(1000f)
         val bm = context.getSystemService(BatteryManager::class.java)
         // BATTERY_PROPERTY_CURRENT_NOW is reported in microamps; convert to mA.
-        val current = if (Build.VERSION.SDK_INT >= 21) {
-            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-                .takeIf { it != Int.MIN_VALUE }?.div(1000)
-        } else null
+        // Some devices report microamps, others milliamps; 0 usually means "not reported" (or charging is paused).
+        val rawNow = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE }
+        val rawAvg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE).takeIf { it != Int.MIN_VALUE }
+        val rawCurrent = listOfNotNull(rawNow, rawAvg).firstOrNull { it != 0 }
+        val current = rawCurrent?.let { if (abs(it) > 10_000) it / 1000 else it }
+        val chargingLabel = when (battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "Đang sạc"
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> "Đang xả pin"
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Không sạc (giữ pin)"
+            BatteryManager.BATTERY_STATUS_FULL -> "Pin đầy"
+            else -> "N/A"
+        }
 
         val now = System.nanoTime()
         val seconds = max(0.001, (now - previousAt) / 1_000_000_000.0)
@@ -92,12 +102,14 @@ class StatsReader(private val context: Context) {
             currentMa = current,
             downMbps = down,
             upMbps = up,
-            thermal = readThermalStatus(),
+            thermal = thermalLabel(readThermalLevel()),
             gpu = gpu.name,
             gpuMhz = gpu.mhz,
             gpuLoadPercent = gpu.load,
             powerW = watts,
-            cpuEstimated = rawCpu == null && cpu != null
+            cpuEstimated = rawCpu == null && cpu != null,
+            thermalLevel = readThermalLevel(),
+            charging = chargingLabel
         )
     }
 
@@ -192,20 +204,27 @@ class StatsReader(private val context: Context) {
         return null
     }
 
-    private fun readThermalStatus(): String {
+    /** Android thermal status 0..6 (none, light, moderate, severe, critical, emergency, shutdown); -1 if unknown. */
+    private fun readThermalLevel(): Int {
         if (Build.VERSION.SDK_INT >= 29) {
-            val pm = context.getSystemService(PowerManager::class.java)
-            return when (pm.currentThermalStatus) {
-                PowerManager.THERMAL_STATUS_NONE -> "Normal"
-                PowerManager.THERMAL_STATUS_LIGHT -> "Light"
-                PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
-                PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
-                PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
-                PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
-                else -> "N/A"
+            return try {
+                context.getSystemService(PowerManager::class.java).currentThermalStatus
+            } catch (_: Exception) {
+                -1
             }
         }
-        return "N/A"
+        return -1
+    }
+
+    private fun thermalLabel(level: Int): String = when (level) {
+        0 -> "Bình thường"
+        1 -> "Nhẹ"
+        2 -> "Vừa"
+        3 -> "Nặng"
+        4 -> "Nghiêm trọng"
+        5 -> "Khẩn cấp"
+        6 -> "Sắp tắt máy"
+        else -> "N/A"
     }
 
     companion object {

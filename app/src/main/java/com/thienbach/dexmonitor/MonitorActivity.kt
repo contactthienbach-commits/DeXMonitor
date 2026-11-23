@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -51,6 +52,7 @@ class MonitorActivity : Activity() {
     private lateinit var socTempValue: TextView
     private lateinit var battTempValue: TextView
     private lateinit var thermalValue: TextView
+    private lateinit var thermalHint: TextView
     private lateinit var powerValue: TextView
     private lateinit var gpuValue: TextView
 
@@ -129,10 +131,23 @@ class MonitorActivity : Activity() {
 
         setRow(socTempValue, s.socTempC?.let { "${StatsReader.fmt(it)}°C" }, tempColor(s.socTempC))
         setRow(battTempValue, s.batteryTempC?.let { "${StatsReader.fmt(it)}°C" }, tempColor(s.batteryTempC))
-        setRow(thermalValue, s.thermal, TEXT)
+        if (s.thermalLevel in 0..6) {
+            setRow(thermalValue, "●  ${s.thermal} · ${s.thermalLevel}/6", thermalColor(s.thermalLevel))
+            if (s.thermalLevel >= 2) {
+                thermalHint.text = thermalHintText(s.thermalLevel)
+                thermalHint.setTextColor(thermalColor(s.thermalLevel))
+                thermalHint.visibility = View.VISIBLE
+            } else {
+                thermalHint.visibility = View.GONE
+            }
+        } else {
+            setRow(thermalValue, null, TEXT)
+            thermalHint.visibility = View.GONE
+        }
+        val chargeText = if (s.charging != "N/A") s.charging else null
         val currentText = s.currentMa?.let { "$it mA" }
         val powerText = s.powerW?.let { "${StatsReader.fmt(it)} W" }
-        setRow(powerValue, listOfNotNull(currentText, powerText).joinToString(" · ").ifEmpty { null }, TEXT)
+        setRow(powerValue, listOfNotNull(chargeText, currentText, powerText).joinToString(" · ").ifEmpty { null }, TEXT)
         val gpuParts = ArrayList<String>()
         gpuParts.add(s.gpu)
         s.gpuMhz?.let { gpuParts.add("$it MHz") }
@@ -210,6 +225,24 @@ class MonitorActivity : Activity() {
         else -> TEXT
     }
 
+    private fun thermalColor(level: Int): Int = when (level) {
+        0 -> GREEN
+        1 -> Color.rgb(120, 220, 200)
+        2 -> Color.rgb(255, 214, 102)
+        3 -> Color.rgb(255, 160, 64)
+        4 -> RED
+        5 -> Color.rgb(255, 60, 90)
+        else -> Color.rgb(230, 80, 200)
+    }
+
+    private fun thermalHintText(level: Int): String = when (level) {
+        2 -> "Ấm: ứng dụng nên giảm tải, máy có thể hơi chậm."
+        3 -> "Nóng: hệ thống đang giảm hiệu năng mạnh nên có thể giật lag."
+        4 -> "Rất nóng: nhiều tính năng bị hạn chế, cần làm mát ngay."
+        5 -> "Khẩn cấp: gần như tắt mọi tính năng để bảo vệ máy."
+        else -> "Máy sắp tự tắt để tránh hỏng."
+    }
+
     private fun batteryColor(p: Int?): Int = when {
         p == null -> GREEN
         p <= 15 -> RED
@@ -262,12 +295,12 @@ class MonitorActivity : Activity() {
         })
         val value = TextView(this).apply {
             text = "N/A"
-            textSize = 20f
             setTextColor(accent)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
         }
-        tile.addView(value)
+        value.setAutoSizeTextTypeUniformWithConfiguration(10, 20, 1, TypedValue.COMPLEX_UNIT_SP)
+        tile.addView(value, LinearLayout.LayoutParams(-1, -2))
         val bar = ThinBarView(this)
         tile.addView(bar, LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(7) })
         parent.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -387,6 +420,11 @@ class MonitorActivity : Activity() {
         socTempValue = addKeyRow(detailCard, "Nhiệt độ SoC")
         battTempValue = addKeyRow(detailCard, "Nhiệt độ pin")
         thermalValue = addKeyRow(detailCard, "Mức nhiệt hệ thống")
+        thermalHint = TextView(this).apply {
+            textSize = 11f
+            visibility = View.GONE
+        }
+        detailCard.addView(thermalHint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
         powerValue = addKeyRow(detailCard, "Dòng pin · công suất")
         gpuValue = addKeyRow(detailCard, "GPU")
 
@@ -409,6 +447,12 @@ class MonitorActivity : Activity() {
         body.addView(rightCol)
         applyColumns(false)
         root.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        root.addView(TextView(this).apply {
+            text = "DeX Monitor 0.9.3"
+            textSize = 10f
+            setTextColor(DIM)
+            gravity = Gravity.END
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val wide = (right - left) >= dp(620)
