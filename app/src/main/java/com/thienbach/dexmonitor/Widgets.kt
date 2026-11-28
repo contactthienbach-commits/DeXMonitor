@@ -3,8 +3,12 @@ package com.thienbach.dexmonitor
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.view.View
 import kotlin.math.max
+import kotlin.math.min
 
 /** Thin rounded progress bar. */
 class ThinBarView(context: Context) : View(context) {
@@ -64,5 +68,120 @@ class CoreBarsView(context: Context) : View(context) {
             if (h > 0f) canvas.drawRoundRect(x, chartH - h, x + barW, chartH, radius, radius, barPaint)
             canvas.drawText(clocks[i].toString(), x + barW / 2f, height - 2f * d, textPaint)
         }
+    }
+}
+
+/** 270-degree ring gauge with a big value in the middle and a small label in the bottom gap. */
+class RingGaugeView(context: Context) : View(context) {
+    private var fraction = 0f
+    private var ringColor = 0xFF69B4FF.toInt()
+    private var valueText = "N/A"
+    private var labelText = ""
+    private val rect = RectF()
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0xFF1C2638.toInt()
+    }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF2F5FA.toInt()
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF8E9AAF.toInt()
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+
+    fun set(value: Float, color: Int, text: String, label: String) {
+        fraction = value.coerceIn(0f, 1f)
+        ringColor = color
+        valueText = text
+        labelText = label
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = View.MeasureSpec.getSize(widthMeasureSpec)
+        val cap = (150f * resources.displayMetrics.density).toInt()
+        setMeasuredDimension(w, min(w, cap))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val size = min(width, height).toFloat()
+        if (size <= 0f) return
+        val d = resources.displayMetrics.density
+        val stroke = size * 0.085f
+        val pad = stroke / 2f + 2f * d
+        val cx = width / 2f
+        val cy = height / 2f
+        rect.set(cx - size / 2f + pad, cy - size / 2f + pad, cx + size / 2f - pad, cy + size / 2f - pad)
+        track.strokeWidth = stroke
+        arc.strokeWidth = stroke
+        arc.color = ringColor
+        canvas.drawArc(rect, 135f, 270f, false, track)
+        if (fraction > 0.003f) canvas.drawArc(rect, 135f, 270f * fraction, false, arc)
+        val diameter = rect.width()
+        val factor = if (valueText.length <= 4) 0.27f else if (valueText.length <= 6) 0.21f else 0.16f
+        valuePaint.textSize = diameter * factor
+        canvas.drawText(valueText, cx, cy + valuePaint.textSize * 0.32f, valuePaint)
+        labelPaint.textSize = diameter * 0.115f
+        canvas.drawText(labelText, cx, cy + diameter * 0.46f, labelPaint)
+    }
+}
+
+/** Tiny rolling line with a soft fill, auto-scaled to the largest value seen in the window. */
+class SparkView(context: Context, private val lineColor: Int) : View(context) {
+    private val values = ArrayDeque<Float>()
+    private val capacity = 60
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * resources.displayMetrics.density
+        color = lineColor
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = (lineColor and 0x00FFFFFF) or 0x30000000
+    }
+
+    fun add(value: Float?) {
+        values.addLast(value ?: 0f)
+        while (values.size > capacity) values.removeFirst()
+        postInvalidateOnAnimation()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val count = values.size
+        if (count < 2) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val top = 3f
+        val bottom = h - 2f
+        val peak = max(1f, values.maxOrNull() ?: 1f)
+        val step = w / (capacity - 1)
+        val linePath = Path()
+        val fillPath = Path()
+        values.forEachIndexed { index, value ->
+            val x = w - (count - 1 - index) * step
+            val y = bottom - (value / peak) * (bottom - top)
+            if (index == 0) {
+                linePath.moveTo(x, y)
+                fillPath.moveTo(x, bottom)
+                fillPath.lineTo(x, y)
+            } else {
+                linePath.lineTo(x, y)
+                fillPath.lineTo(x, y)
+            }
+        }
+        fillPath.lineTo(w, bottom)
+        fillPath.close()
+        canvas.drawPath(fillPath, fill)
+        canvas.drawPath(linePath, line)
     }
 }

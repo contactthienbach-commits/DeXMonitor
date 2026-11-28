@@ -36,7 +36,7 @@ class CleanTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val n = BackgroundCleaner.clean(this)
-        Toast.makeText(this, "Đã gửi lệnh đóng $n app chạy nền", Toast.LENGTH_SHORT).show()
+        BackgroundCleaner.clean(this)
+        Toast.makeText(this, "Đã gửi lệnh dọn app chạy nền (kết quả xem trong cửa sổ DeX Monitor)", Toast.LENGTH_SHORT).show()
     }
 }

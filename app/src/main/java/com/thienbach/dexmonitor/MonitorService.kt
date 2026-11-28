@@ -144,8 +144,8 @@ class MonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CLEAN) {
-            val n = BackgroundCleaner.clean(this)
-            Toast.makeText(this, "Đã gửi lệnh đóng $n app chạy nền", Toast.LENGTH_SHORT).show()
+            BackgroundCleaner.clean(this)
+            Toast.makeText(this, "Đã gửi lệnh dọn app chạy nền", Toast.LENGTH_SHORT).show()
             return START_STICKY
         }
         if (intent?.action == ACTION_STOP) {
