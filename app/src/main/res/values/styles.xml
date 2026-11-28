@@ -5,4 +5,5 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <string name="hotkey_service_description">Cho phép DeX Monitor nhận phím tắt Ctrl+Shift+Esc hoặc Ctrl+Alt+Del để mở cửa sổ giám sát. Dịch vụ chỉ kiểm tra tổ hợp phím, không đọc nội dung màn hình và không lưu hay gửi dữ liệu.</string>
 </resources>
