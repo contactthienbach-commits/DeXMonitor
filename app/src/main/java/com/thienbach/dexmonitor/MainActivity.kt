@@ -2,6 +2,7 @@ package com.thienbach.dexmonitor
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
@@ -26,7 +27,7 @@ class MainActivity : Activity() {
             setPadding(28, 28, 28, 28)
         }
         root.addView(TextView(this).apply {
-            text = "DeX Monitor 0.9.1\n\nThanh giám sát nổi dành cho Samsung DeX. Cấp quyền Overlay rồi bật thanh."
+            text = "DeX Monitor 0.9.2\n\nThanh giám sát nổi dành cho Samsung DeX. Cấp quyền Overlay rồi bật thanh."
             textSize = 19f
             setPadding(0, 0, 0, 18)
         })
@@ -108,6 +109,29 @@ class MainActivity : Activity() {
             text = "7. Mở cửa sổ giám sát (dùng trong DeX, nên chọn cách này)"
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, MonitorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "8. Bật phím tắt Ctrl+Shift+Esc / Ctrl+Alt+Del (Trợ năng)"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Bật phím tắt")
+                    .setMessage("Trong màn hình tiếp theo, chọn DeX Monitor – phím tắt rồi bật công tắc. Nếu bị chặn \"cài đặt bị hạn chế\", vào Cài đặt > Ứng dụng > DeX Monitor > dấu ⋮ > Cho phép cài đặt bị hạn chế, rồi làm lại. Sau đó bấm Ctrl+Shift+Esc (hoặc Ctrl+Alt+Del) để mở cửa sổ giám sát.")
+                    .setPositiveButton("Mở cài đặt") { _, _ ->
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                    .setNegativeButton("Đóng", null)
+                    .show()
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "9. Cách thêm ô nhanh cạnh Wi-Fi"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Ô nhanh trên taskbar DeX")
+                    .setMessage("Mở bảng nhanh (bấm vào cụm Wi-Fi/pin ở góc phải taskbar), bấm biểu tượng chỉnh sửa (dấu ⋮ hoặc bút), kéo ô \"DeX Monitor\" và ô \"Dọn app nền\" vào danh sách. Tùy phiên bản One UI, tên nút chỉnh sửa có thể khác.")
+                    .setPositiveButton("Đã hiểu", null)
+                    .show()
             }
         })
         val diagTitle = TextView(this).apply {

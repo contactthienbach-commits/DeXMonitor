@@ -33,7 +33,11 @@ data class MonitorStats(
     val powerW: Float?,
     val cpuEstimated: Boolean = false,
     val thermalLevel: Int = -1,
-    val charging: String = "N/A"
+    val charging: String = "N/A",
+    val ramAvailMb: Long? = null,
+    val cachedMb: Long? = null,
+    val swapUsedMb: Long? = null,
+    val swapTotalMb: Long? = null
 )
 
 /** Best-effort, permission-safe Android system metrics. Unreadable sysfs nodes remain N/A. */
@@ -86,12 +90,18 @@ class StatsReader(private val context: Context) {
         previousTx = tx
         previousAt = now
 
+        val mem = readMeminfo()
+        val memTotal = mem?.get("MemTotal")
+        val memAvail = mem?.get("MemAvailable")
+        val usedMb = if (memTotal != null && memAvail != null && memTotal > 0L) memTotal - memAvail else memory.first
+        val swapTotal = mem?.get("SwapTotal")
+        val swapFree = mem?.get("SwapFree")
         val clocks = readCpuCoreFrequencies()
         val gpu = readGpuMetrics()
         val watts = if (voltage != null && current != null) voltage * abs(current) / 1000f else null
         return MonitorStats(
             cpuPercent = cpu,
-            ramUsedMb = memory.first,
+            ramUsedMb = usedMb,
             ramTotalMb = memory.second,
             cpuMhz = clocks.firstOrNull(),
             cpuCoreClocks = if (clocks.isEmpty()) "N/A" else clocks.mapIndexed { i, mhz -> "${i}:$mhz" }.joinToString("  ") + " MHz",
@@ -109,7 +119,11 @@ class StatsReader(private val context: Context) {
             powerW = watts,
             cpuEstimated = rawCpu == null && cpu != null,
             thermalLevel = readThermalLevel(),
-            charging = chargingLabel
+            charging = chargingLabel,
+            ramAvailMb = memAvail,
+            cachedMb = if (mem != null) (mem["Cached"] ?: 0L) + (mem["Buffers"] ?: 0L) else null,
+            swapUsedMb = if (swapTotal != null && swapFree != null) swapTotal - swapFree else null,
+            swapTotalMb = swapTotal
         )
     }
 
@@ -127,6 +141,23 @@ class StatsReader(private val context: Context) {
         }
     } catch (_: Exception) { null }
 
+
+    /** /proc/meminfo values converted from kB to MB; null if unreadable. */
+    private fun readMeminfo(): Map<String, Long>? {
+        return try {
+            val map = HashMap<String, Long>()
+            File("/proc/meminfo").forEachLine { line ->
+                val parts = line.trim().split(Regex("\\s+"))
+                if (parts.size >= 2) {
+                    val value = parts[1].toLongOrNull()
+                    if (value != null) map[parts[0].removeSuffix(":")] = value / 1024L
+                }
+            }
+            if (map.isEmpty()) null else map
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     /** Fallback when /proc/stat is blocked (Android 8+): average of current/max core frequency. Approximate. */
     private fun estimateCpuFromFrequency(): Int? {

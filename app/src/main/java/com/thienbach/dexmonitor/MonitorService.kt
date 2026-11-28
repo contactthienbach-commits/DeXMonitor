@@ -28,6 +28,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.Toast
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -142,6 +143,11 @@ class MonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CLEAN) {
+            val n = BackgroundCleaner.clean(this)
+            Toast.makeText(this, "Đã gửi lệnh đóng $n app chạy nền", Toast.LENGTH_SHORT).show()
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
@@ -515,10 +521,23 @@ class MonitorService : Service() {
             this, 42, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val openPending = PendingIntent.getActivity(
+            this, 40,
+            Intent(this, MonitorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val cleanPending = PendingIntent.getService(
+            this, 43,
+            Intent(this, MonitorService::class.java).setAction(ACTION_CLEAN),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return Notification.Builder(this, "dex_monitor")
             .setContentTitle("DeX Monitor đang chạy")
-            .setContentText("Chạm thanh để mở rộng · kéo để đổi vị trí")
+            .setContentText("Chạm để mở cửa sổ giám sát")
             .setSmallIcon(android.R.drawable.ic_menu_info_details)
+            .setContentIntent(openPending)
+            .addAction(android.R.drawable.ic_menu_view, "Mở giám sát", openPending)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dọn app nền", cleanPending)
             .addAction(android.R.drawable.ic_media_pause, "Dừng", stopPending)
             .setOngoing(true)
             .build()
@@ -541,5 +560,6 @@ class MonitorService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.thienbach.dexmonitor.STOP"
+        const val ACTION_CLEAN = "com.thienbach.dexmonitor.CLEAN"
     }
 }

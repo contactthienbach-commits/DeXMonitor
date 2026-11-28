@@ -4,9 +4,13 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -53,6 +57,17 @@ class MonitorActivity : Activity() {
     private lateinit var battTempValue: TextView
     private lateinit var thermalValue: TextView
     private lateinit var thermalHint: TextView
+    private lateinit var alertBanner: TextView
+    private lateinit var cleanStatus: TextView
+    private lateinit var ramUsedRow: TextView
+    private lateinit var ramAvailRow: TextView
+    private lateinit var ramCacheRow: TextView
+    private lateinit var ramSwapRow: TextView
+    private lateinit var storageList: LinearLayout
+    private var lastUsedMb: Long? = null
+    private var tick = 0
+
+    private data class StorageRow(val label: String, val text: String, val used: Float)
     private lateinit var powerValue: TextView
     private lateinit var gpuValue: TextView
 
@@ -102,6 +117,8 @@ class MonitorActivity : Activity() {
     // ---------- rendering ----------
 
     private fun render(s: MonitorStats) {
+        tick++
+        lastUsedMb = s.ramUsedMb
         val approx = if (s.cpuEstimated) "~" else ""
         val cpuP = s.cpuPercent
         cpuValue.text = if (cpuP != null) "$approx$cpuP%" else "N/A"
@@ -154,10 +171,34 @@ class MonitorActivity : Activity() {
         s.gpuLoadPercent?.let { gpuParts.add("$it%") }
         setRow(gpuValue, gpuParts.joinToString(" · "), TEXT)
 
+        if (s.thermalLevel >= 3) {
+            alertBanner.text = "⚠  Máy đang nóng (mức ${s.thermal}): hệ thống đang giảm hiệu năng. Hãy làm mát hoặc đóng bớt app."
+            alertBanner.background = GradientDrawable().apply {
+                setColor(thermalColor(s.thermalLevel))
+                cornerRadius = dp(10).toFloat()
+            }
+            alertBanner.alpha = if (tick % 2 == 0) 1f else 0.65f
+            alertBanner.visibility = View.VISIBLE
+        } else {
+            alertBanner.visibility = View.GONE
+        }
+
+        setRow(ramUsedRow, String.format(Locale.US, "%.1f / %.1f GB", s.ramUsedMb / 1024.0, s.ramTotalMb / 1024.0), TEXT)
+        setRow(ramAvailRow, s.ramAvailMb?.let { String.format(Locale.US, "%.1f GB", it / 1024.0) }, GREEN)
+        setRow(ramCacheRow, s.cachedMb?.let { String.format(Locale.US, "%.1f GB", it / 1024.0) }, TEXT)
+        val swapTotal = s.swapTotalMb
+        val swapText = when {
+            swapTotal == null -> null
+            swapTotal <= 0L -> "Không dùng"
+            else -> String.format(Locale.US, "%.1f / %.1f GB", (s.swapUsedMb ?: 0L) / 1024.0, swapTotal / 1024.0)
+        }
+        setRow(ramSwapRow, swapText, TEXT)
+
         val now = System.currentTimeMillis()
         if (now - lastUsageRefresh >= 15_000L) {
             lastUsageRefresh = now
             renderApps()
+            renderStorage()
         }
     }
 
@@ -337,6 +378,16 @@ class MonitorActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
 
+        // --- thermal alert banner ---
+        alertBanner = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(BG)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            visibility = View.GONE
+        }
+        root.addView(alertBanner, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+
         // --- metric tiles ---
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val cpuTile = addTile(tiles, "CPU", BLUE, false)
@@ -352,6 +403,25 @@ class MonitorActivity : Activity() {
         batteryValue = batTile.first
         batteryBar = batTile.second
         root.addView(tiles, LinearLayout.LayoutParams(-1, -2))
+
+        // --- action buttons ---
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(
+            pillButton("🧹  Đóng app chạy nền", AMBER) { cleanNow() },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) }
+        )
+        actions.addView(
+            pillButton("⌄  Ẩn xuống", BLUE) { moveTaskToBack(true) },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        root.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        cleanStatus = TextView(this).apply {
+            textSize = 11f
+            setTextColor(MUTED)
+            setPadding(dp(2), dp(4), 0, 0)
+            text = "Không đóng app đang hiện trên màn hình. DeX Monitor luôn được giữ lại."
+        }
+        root.addView(cleanStatus)
 
         // --- network card ---
         val netCard = card()
@@ -435,11 +505,28 @@ class MonitorActivity : Activity() {
         appList.addView(infoText("Đang đọc..."))
         appCard.addView(appList)
 
+        // --- RAM detail card ---
+        val ramCard = card()
+        ramCard.addView(sectionTitle("RAM CHI TIẾT"))
+        ramUsedRow = addKeyRow(ramCard, "Đang dùng thật")
+        ramAvailRow = addKeyRow(ramCard, "Còn trống (dùng ngay được)")
+        ramCacheRow = addKeyRow(ramCard, "Bộ nhớ đệm (tự giải phóng)")
+        ramSwapRow = addKeyRow(ramCard, "RAM ảo (swap) đã dùng")
+
+        // --- storage card ---
+        val storageCard = card()
+        storageCard.addView(sectionTitle("LƯU TRỮ · USB"))
+        storageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        storageList.addView(infoText("Đang đọc..."))
+        storageCard.addView(storageList)
+
         // --- responsive body: two columns when the window is wide ---
         leftCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         rightCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         leftCol.addView(netCard, LinearLayout.LayoutParams(-1, -2))
         leftCol.addView(chartCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        leftCol.addView(ramCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        rightCol.addView(storageCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         rightCol.addView(detailCard, LinearLayout.LayoutParams(-1, -2))
         rightCol.addView(appCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -448,7 +535,7 @@ class MonitorActivity : Activity() {
         applyColumns(false)
         root.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         root.addView(TextView(this).apply {
-            text = "DeX Monitor 0.9.3"
+            text = "DeX Monitor 0.9.4"
             textSize = 10f
             setTextColor(DIM)
             gravity = Gravity.END
@@ -463,6 +550,91 @@ class MonitorActivity : Activity() {
             setBackgroundColor(BG)
             isFillViewport = true
             addView(root)
+        }
+    }
+
+    private fun pillButton(label: String, color: Int, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        textSize = 12.5f
+        setTextColor(color)
+        gravity = Gravity.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        background = GradientDrawable().apply {
+            setColor(CARD)
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), color)
+        }
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+
+    private fun cleanNow() {
+        val before = lastUsedMb
+        val count = BackgroundCleaner.clean(this)
+        cleanStatus.text = "Đang dọn $count app chạy nền..."
+        handler.postDelayed({
+            val after = try { statsReader.read().ramUsedMb } catch (_: Exception) { null }
+            val freed = if (before != null && after != null) max(0L, before - after) else null
+            cleanStatus.text = "Đã gửi lệnh đóng $count app chạy nền" +
+                (if (freed != null) " · RAM giảm ≈ $freed MB" else "") +
+                ". App đang hiện trên màn hình không bị đóng."
+        }, 2000L)
+    }
+
+    private fun usedFraction(avail: Long, total: Long): Float =
+        if (total > 0L) (1.0 - avail.toDouble() / total.toDouble()).toFloat() else 0f
+
+    private fun fmtStorage(avail: Long, total: Long): String {
+        val gb = 1024.0 * 1024.0 * 1024.0
+        return String.format(Locale.US, "%.1f GB trống / %.0f GB", avail / gb, total / gb)
+    }
+
+    private fun readStorage(): List<StorageRow> {
+        val rows = ArrayList<StorageRow>()
+        try {
+            val st = StatFs(Environment.getDataDirectory().path)
+            rows.add(StorageRow("Bộ nhớ trong", fmtStorage(st.availableBytes, st.totalBytes), usedFraction(st.availableBytes, st.totalBytes)))
+        } catch (_: Exception) { }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val sm = getSystemService(StorageManager::class.java)
+                for (v in sm.storageVolumes) {
+                    if (!v.isRemovable || v.state != Environment.MEDIA_MOUNTED) continue
+                    val dir = v.directory ?: continue
+                    val st = StatFs(dir.path)
+                    rows.add(StorageRow(v.getDescription(this), fmtStorage(st.availableBytes, st.totalBytes), usedFraction(st.availableBytes, st.totalBytes)))
+                }
+            } catch (_: Exception) { }
+        }
+        return rows
+    }
+
+    private fun renderStorage() {
+        storageList.removeAllViews()
+        val rows = readStorage()
+        if (rows.isEmpty()) {
+            storageList.addView(infoText("Không đọc được dung lượng."))
+            return
+        }
+        for (r in rows) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            line.addView(TextView(this).apply {
+                text = r.label
+                textSize = 12f
+                setTextColor(MUTED)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            line.addView(TextView(this).apply {
+                text = r.text
+                textSize = 12f
+                setTextColor(TEXT)
+            })
+            storageList.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+            val bar = ThinBarView(this)
+            bar.set(r.used, if (r.used >= 0.9f) RED else if (r.used >= 0.75f) AMBER else BLUE)
+            storageList.addView(bar, LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(3) })
         }
     }
 
