@@ -108,7 +108,7 @@ class RingGaugeView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = View.MeasureSpec.getSize(widthMeasureSpec)
-        val cap = (150f * resources.displayMetrics.density).toInt()
+        val cap = (104f * resources.displayMetrics.density).toInt()
         setMeasuredDimension(w, min(w, cap))
     }
 
@@ -117,7 +117,7 @@ class RingGaugeView(context: Context) : View(context) {
         if (size <= 0f) return
         val d = resources.displayMetrics.density
         val stroke = size * 0.085f
-        val pad = stroke / 2f + 2f * d
+        val pad = stroke * 0.85f + 2f * d
         val cx = width / 2f
         val cy = height / 2f
         rect.set(cx - size / 2f + pad, cy - size / 2f + pad, cx + size / 2f - pad, cy + size / 2f - pad)
@@ -125,7 +125,14 @@ class RingGaugeView(context: Context) : View(context) {
         arc.strokeWidth = stroke
         arc.color = ringColor
         canvas.drawArc(rect, 135f, 270f, false, track)
-        if (fraction > 0.003f) canvas.drawArc(rect, 135f, 270f * fraction, false, arc)
+        if (fraction > 0.003f) {
+            arc.color = (ringColor and 0x00FFFFFF) or 0x33000000
+            arc.strokeWidth = stroke * 1.6f
+            canvas.drawArc(rect, 135f, 270f * fraction, false, arc)
+            arc.color = ringColor
+            arc.strokeWidth = stroke
+            canvas.drawArc(rect, 135f, 270f * fraction, false, arc)
+        }
         val diameter = rect.width()
         val factor = if (valueText.length <= 4) 0.27f else if (valueText.length <= 6) 0.21f else 0.16f
         valuePaint.textSize = diameter * factor
