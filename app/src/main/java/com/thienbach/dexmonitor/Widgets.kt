@@ -192,3 +192,76 @@ class SparkView(context: Context, private val lineColor: Int) : View(context) {
         canvas.drawPath(linePath, line)
     }
 }
+
+/** Horizontal bar made of coloured segments (fractions of the full width). */
+class StackBarView(context: Context) : View(context) {
+    private var fractions: List<Float> = emptyList()
+    private var colors: List<Int> = emptyList()
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C2638.toInt() }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clip = Path()
+    private val rect = RectF()
+
+    fun set(values: List<Float>, segmentColors: List<Int>) {
+        fractions = values
+        colors = segmentColors
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val r = h / 2f
+        rect.set(0f, 0f, w, h)
+        canvas.drawRoundRect(rect, r, r, track)
+        clip.reset()
+        clip.addRoundRect(rect, r, r, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(clip)
+        var x = 0f
+        for (i in fractions.indices) {
+            val segment = w * fractions[i].coerceIn(0f, 1f)
+            if (segment <= 0f) continue
+            paint.color = colors[i]
+            canvas.drawRect(x, 0f, min(w, x + segment), h, paint)
+            x += segment
+        }
+        canvas.restore()
+    }
+}
+
+/** Seven-step scale (Android thermal status 0..6) with the current step highlighted. */
+class LevelStripView(context: Context) : View(context) {
+    private var level = -1
+    private val palette = intArrayOf(
+        0xFF6EDC96.toInt(), 0xFF78DCC8.toInt(), 0xFFFFD666.toInt(), 0xFFFFB04A.toInt(),
+        0xFFFF6363.toInt(), 0xFFFF3C5A.toInt(), 0xFFE650C8.toInt()
+    )
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+
+    fun set(value: Int) {
+        level = value
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val d = resources.displayMetrics.density
+        val gap = 4f * d
+        val n = palette.size
+        val segW = (w - gap * (n - 1)) / n
+        if (segW <= 0f) return
+        for (i in 0 until n) {
+            val alpha = if (i == level) 255 else if (i < level) 120 else 50
+            paint.color = (palette[i] and 0x00FFFFFF) or (alpha shl 24)
+            val inset = if (i == level) 0f else h * 0.22f
+            val x = i * (segW + gap)
+            rect.set(x, inset, x + segW, h - inset)
+            canvas.drawRoundRect(rect, 3f * d, 3f * d, paint)
+        }
+    }
+}

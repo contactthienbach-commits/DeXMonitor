@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.TrafficStats
 import android.os.Build
@@ -21,19 +23,21 @@ import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * DeX Monitor: one compact portrait dashboard that fits a single screen.
- * Short values are always visible; hover (mouse) or click on any block to read the full detail in the inspector at the bottom.
- * Short windows collapse into a one-line bar.
+ * DeX Monitor: a compact portrait dashboard that fits one screen and never moves.
+ * Hovering (mouse) or clicking a block opens a detail flyout right next to that block, as an overlay,
+ * so the layout never shifts. Short windows collapse into a one-line bar.
  */
 class MonitorActivity : Activity() {
     private enum class Focus { CPU, RAM, TEMP, BAT, NET, CORES, APPS, STORAGE }
@@ -54,7 +58,7 @@ class MonitorActivity : Activity() {
     private var isMini = false
     private var isMedium = false
 
-    // status header
+    // header
     private lateinit var statusDot: TextView
     private lateinit var statusText: TextView
     private lateinit var statusSub: TextView
@@ -83,21 +87,27 @@ class MonitorActivity : Activity() {
     private lateinit var appList: LinearLayout
     private lateinit var storageList: LinearLayout
 
-    // inspector
-    private lateinit var inspectorTitle: TextView
-    private lateinit var inspectorBody: TextView
-
     // state
-    private var pinned: Focus? = null
-    private var hovered: Focus? = null
     private var lastStats: MonitorStats? = null
     private var lastUsedMb: Long? = null
     private var lastApps: List<Pair<String, Long>> = emptyList()
     private var appsPermission = false
     private var lastStorage: List<StorageRow> = emptyList()
     private val tempHistory = ArrayDeque<Float>()
+    private val downHistory = ArrayDeque<Float>()
+    private val upHistory = ArrayDeque<Float>()
     private var lastUsageRefresh = 0L
     private var running = false
+
+    // hover / flyout
+    private var hovered: Focus? = null
+    private var pinned: Focus? = null
+    private val anchors = HashMap<Focus, View>()
+    private val savedBackgrounds = HashMap<View, Drawable?>()
+    private var popup: PopupWindow? = null
+    private var popupFocus: Focus? = null
+    private var popupUpdater: ((MonitorStats) -> Unit)? = null
+    private val applyPopupTask = Runnable { applyPopup() }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -127,6 +137,10 @@ class MonitorActivity : Activity() {
     override fun onStop() {
         running = false
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(applyPopupTask)
+        hovered = null
+        hidePopup()
+        updateHighlights()
         super.onStop()
     }
 
@@ -140,6 +154,10 @@ class MonitorActivity : Activity() {
             tempHistory.addLast(soc)
             while (tempHistory.size > 120) tempHistory.removeFirst()
         }
+        downHistory.addLast(s.downMbps ?: 0f)
+        upHistory.addLast(s.upMbps ?: 0f)
+        while (downHistory.size > 60) downHistory.removeFirst()
+        while (upHistory.size > 60) upHistory.removeFirst()
         val approx = if (s.cpuEstimated) "~" else ""
 
         // gauges
@@ -155,13 +173,12 @@ class MonitorActivity : Activity() {
         val mainTemp = s.socTempC ?: s.batteryTempC
         val tempText = if (mainTemp != null) "${StatsReader.fmt(mainTemp)}°" else "N/A"
         tempGauge.set(((mainTemp ?: 20f) - 20f) / 60f, tempRingColor(s.socTempC, s.batteryTempC), tempText, "NHIỆT ĐỘ")
-        val delta = tempTrend()
-        tempCaption.text = when {
-            s.socTempC == null -> "pin"
-            delta == null -> "chip"
-            delta >= 1f -> "chip ↗"
-            delta <= -1f -> "chip ↘"
-            else -> "chip →"
+        if (s.thermalLevel in 0..6) {
+            tempCaption.text = "${s.thermal} ${s.thermalLevel}/6"
+            tempCaption.setTextColor(thermalColor(s.thermalLevel))
+        } else {
+            tempCaption.text = "chip"
+            tempCaption.setTextColor(MUTED)
         }
 
         val batP = s.batteryPercent
@@ -194,7 +211,7 @@ class MonitorActivity : Activity() {
             refreshApps()
             refreshStorage()
         }
-        refreshInspector()
+        if (popup?.isShowing == true) popupUpdater?.invoke(s)
     }
 
     private fun parseClocks(raw: String): List<Int> =
@@ -259,28 +276,30 @@ class MonitorActivity : Activity() {
             return
         }
         val top = max(1L, lastApps.maxOf { it.second })
-        for (item in lastApps.take(3)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(TextView(this).apply {
-                text = item.first
-                textSize = 12f
-                setTextColor(TEXT)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(TextView(this).apply {
-                text = formatMinutes(item.second)
-                textSize = 11f
-                setTextColor(MUTED)
-            })
-            appList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            val bar = ThinBarView(this)
-            bar.set(item.second.toFloat() / top.toFloat(), BLUE)
-            appList.addView(bar, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(3) })
+        for (item in lastApps.take(3)) addBarRow(appList, item.first, formatMinutes(item.second), item.second.toFloat() / top.toFloat(), BLUE, 12f)
+    }
+
+    private fun addBarRow(parent: LinearLayout, label: String, value: String, fraction: Float, color: Int, size: Float) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = size
+            setTextColor(TEXT)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(TextView(this).apply {
+            text = value
+            textSize = size - 1f
+            setTextColor(MUTED)
+        })
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val bar = ThinBarView(this)
+        bar.set(fraction, color)
+        parent.addView(bar, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(3) })
     }
 
     private fun formatMinutes(m: Long): String =
@@ -321,28 +340,163 @@ class MonitorActivity : Activity() {
             storageList.addView(infoText("Không đọc được dung lượng."))
             return
         }
-        for (r in lastStorage) {
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            line.addView(TextView(this).apply {
-                text = r.label
-                textSize = 12f
-                setTextColor(TEXT)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            line.addView(TextView(this).apply {
-                text = r.text
-                textSize = 11f
-                setTextColor(MUTED)
-            })
-            storageList.addView(line, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            val bar = ThinBarView(this)
-            bar.set(r.used, if (r.used >= 0.9f) RED else if (r.used >= 0.75f) AMBER else GREEN)
-            storageList.addView(bar, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(3) })
+        for (r in lastStorage) addBarRow(storageList, r.label, r.text, r.used, if (r.used >= 0.9f) RED else if (r.used >= 0.75f) AMBER else GREEN, 12f)
+    }
+
+    // ------------------------------------------------------------------ hover flyout
+
+    private fun focusable(view: View, f: Focus, onClick: (() -> Unit)? = null) {
+        anchors[f] = view
+        view.isClickable = true
+        view.setOnClickListener {
+            if (onClick != null) onClick()
+            pinned = if (pinned == f) null else f
+            focusChanged()
+        }
+        view.setOnHoverListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER -> {
+                    hovered = f
+                    focusChanged()
+                }
+                MotionEvent.ACTION_HOVER_EXIT -> {
+                    if (hovered == f) hovered = null
+                    focusChanged()
+                }
+            }
+            false
         }
     }
 
-    // ------------------------------------------------------------------ inspector (hover / click detail)
+    private fun focusChanged() {
+        updateHighlights()
+        handler.removeCallbacks(applyPopupTask)
+        handler.postDelayed(applyPopupTask, 110L)
+    }
+
+    private fun updateHighlights() {
+        val active = hovered ?: pinned
+        for ((f, v) in anchors) {
+            if (f == active) {
+                if (!savedBackgrounds.containsKey(v)) savedBackgrounds[v] = v.background
+                v.background = roundRect(CARD_HI, 14, Color.rgb(78, 112, 170))
+            } else if (savedBackgrounds.containsKey(v)) {
+                v.background = savedBackgrounds.remove(v)
+            }
+        }
+    }
+
+    private fun hidePopup() {
+        try { popup?.dismiss() } catch (_: Exception) { }
+        popup = null
+        popupFocus = null
+        popupUpdater = null
+    }
+
+    private fun applyPopup() {
+        val f = hovered ?: pinned
+        if (f == null) {
+            hidePopup()
+            return
+        }
+        if (popupFocus == f && popup?.isShowing == true) return
+        showPopup(f)
+    }
+
+    private fun showPopup(f: Focus) {
+        val s = lastStats ?: return
+        val anchor = anchors[f] ?: return
+        hidePopup()
+        val content = buildPopupContent(f)
+        popupUpdater?.invoke(s)
+        val width = min(scroll.width - dp(16), dp(460))
+        if (width <= 0) return
+        content.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val h = content.measuredHeight
+        val loc = IntArray(2)
+        anchor.getLocationInWindow(loc)
+        val roomBelow = scroll.height - (loc[1] + anchor.height)
+        val roomAbove = loc[1]
+        val below = roomBelow >= h + dp(6) || roomBelow >= roomAbove
+        val xOff = -loc[0] + max(0, (scroll.width - width) / 2)
+        val yOff = if (below) dp(4) else -(anchor.height + h + dp(4))
+        val p = PopupWindow(content, width, ViewGroup.LayoutParams.WRAP_CONTENT, false)
+        p.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        p.isTouchable = false
+        p.isFocusable = false
+        p.isOutsideTouchable = false
+        try {
+            p.showAsDropDown(anchor, xOff, yOff)
+            popup = p
+            popupFocus = f
+        } catch (_: Exception) {
+            popup = null
+            popupFocus = null
+        }
+    }
+
+    private fun popupFrame(titleText: String, accent: Int): LinearLayout {
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = roundRect(Color.rgb(22, 30, 48), 16, (accent and 0x00FFFFFF) or 0xCC000000.toInt())
+        }
+        frame.addView(TextView(this).apply {
+            text = titleText
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(accent)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        return frame
+    }
+
+    private fun bigValueRow(parent: LinearLayout, accent: Int): Pair<TextView, TextView> {
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        val big = TextView(this).apply {
+            textSize = 28f
+            setTextColor(accent)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+        }
+        val note = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(MUTED)
+            setPadding(dp(10), 0, 0, dp(5))
+        }
+        head.addView(big)
+        head.addView(note, LinearLayout.LayoutParams(0, -2, 1f))
+        parent.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        return big to note
+    }
+
+    private fun keyRow(parent: LinearLayout, key: String): TextView {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(TextView(this).apply {
+            text = key
+            textSize = 12f
+            setTextColor(MUTED)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val value = TextView(this).apply {
+            text = "N/A"
+            textSize = 12f
+            setTextColor(TEXT)
+            gravity = Gravity.END
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        row.addView(value)
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        return value
+    }
 
     private fun fmtGb(mb: Long): String = String.format(Locale.US, "%.1f GB", mb / 1024.0)
 
@@ -356,115 +510,182 @@ class MonitorActivity : Activity() {
         else -> "cần tắt máy ngay."
     }
 
-    private fun refreshInspector() {
-        val s = lastStats ?: return
-        val focus = hovered ?: pinned
-        var title = "Tổng quan"
-        var color = TEXT
-        var body = ""
-        when (focus) {
-            null -> {
-                val free = s.ramTotalMb - s.ramUsedMb
-                body = "RAM còn trống ${fmtGb(free)} · pin ${s.batteryPercent ?: 0}%" +
-                    (s.socTempC?.let { " · chip ${StatsReader.fmt(it)}°C" } ?: "") +
-                    "\nRê chuột lên một ô, hoặc bấm vào, để xem chi tiết ở đây."
-            }
-            Focus.CPU -> {
-                title = "CPU"
-                color = BLUE
-                val load = s.cpuPercent?.let { "${if (s.cpuEstimated) "~" else ""}$it%" } ?: "N/A"
-                val note = if (s.cpuEstimated) " (ước lượng từ xung nhịp, Android không cho app đọc tải thật)" else ""
-                val clocks = parseClocks(s.cpuCoreClocks)
-                val gpu = s.gpu + (s.gpuMhz?.let { " · $it MHz" } ?: "") + (s.gpuLoadPercent?.let { " · $it%" } ?: "")
-                body = "Tải: $load$note\nXung các nhân: " + (if (clocks.isEmpty()) "N/A" else clocks.joinToString(" · ")) + " MHz\nGPU: $gpu"
-            }
-            Focus.RAM -> {
-                title = "RAM"
-                color = PURPLE
-                val pct = if (s.ramTotalMb > 0L) (s.ramUsedMb * 100L / s.ramTotalMb).toInt() else 0
-                val avail = s.ramAvailMb?.let { fmtGb(it) } ?: "N/A"
-                val cache = s.cachedMb?.let { fmtGb(it) } ?: "N/A"
-                val swapTotal = s.swapTotalMb
-                val swap = when {
-                    swapTotal == null -> "N/A"
-                    swapTotal <= 0L -> "không dùng"
-                    else -> "${fmtGb(s.swapUsedMb ?: 0L)} / ${fmtGb(swapTotal)}"
-                }
-                body = "Đang dùng ${fmtGb(s.ramUsedMb)} / ${fmtGb(s.ramTotalMb)} ($pct%)\nCòn trống dùng ngay: $avail · bộ nhớ đệm: $cache (tự giải phóng)\nRAM ảo (swap): $swap"
-            }
-            Focus.TEMP -> {
-                title = "Nhiệt độ"
-                color = AMBER
-                val soc = s.socTempC?.let { "${StatsReader.fmt(it)}°C" } ?: "N/A"
-                val batt = s.batteryTempC?.let { "${StatsReader.fmt(it)}°C" } ?: "N/A"
-                val sys = if (s.thermalLevel in 0..6) "${s.thermal} (${s.thermalLevel}/6): ${thermalMeaning(s.thermalLevel)}" else "N/A"
-                val d = tempTrend()
-                val trend = if (d == null) "đang thu thập..." else String.format(Locale.US, "%+.1f°C so với ~2 phút trước", d)
-                body = "Chip (SoC): $soc · Pin: $batt\nHệ thống báo: $sys\nXu hướng chip: $trend"
-            }
-            Focus.BAT -> {
-                title = "Pin"
-                color = GREEN
-                val current = s.currentMa?.let { "$it mA" } ?: "N/A"
-                val power = s.powerW?.let { "${StatsReader.fmt(it)} W" } ?: "N/A"
-                val note = if (s.charging.contains("giữ pin")) "\nMáy đang cắm điện nhưng tạm dừng sạc, thường do Bảo vệ pin." else ""
-                body = "${s.batteryPercent ?: 0}% · ${s.charging}\nDòng: $current · Công suất: $power$note"
-            }
-            Focus.NET -> {
-                title = "Mạng"
-                color = GREEN
-                val rx = TrafficStats.getTotalRxBytes()
-                val tx = TrafficStats.getTotalTxBytes()
-                val gb = 1024.0 * 1024.0 * 1024.0
-                val totals = if (rx >= 0L && tx >= 0L) String.format(Locale.US, "Tổng từ lúc bật máy: ↓ %.2f GB · ↑ %.2f GB", rx / gb, tx / gb) else "Không đọc được tổng lưu lượng."
-                body = "Tốc độ toàn máy, cập nhật mỗi giây.\n$totals"
-            }
-            Focus.CORES -> {
-                title = "Xung nhịp từng nhân"
-                color = BLUE
-                val clocks = parseClocks(s.cpuCoreClocks)
-                body = if (clocks.isEmpty()) "Không đọc được xung nhịp." else
-                    clocks.mapIndexed { i, mhz -> "Nhân $i: $mhz" }.chunked(4).joinToString("\n") { it.joinToString(" · ") } + "  (MHz)"
-            }
-            Focus.APPS -> {
-                title = "App dùng nhiều · 24 giờ"
-                color = BLUE
-                body = if (!appsPermission) "Chạm vào ô này để cấp quyền Usage Access."
-                else if (lastApps.isEmpty()) "Chưa có dữ liệu."
-                else lastApps.joinToString("\n") { "${it.first} · ${formatMinutes(it.second)}" }
-            }
-            Focus.STORAGE -> {
-                title = "Lưu trữ"
-                color = GREEN
-                body = if (lastStorage.isEmpty()) "Không đọc được dung lượng."
-                else lastStorage.joinToString("\n") { "${it.label}: ${it.text}" } + "\nỔ USB cắm vào hub sẽ hiện ở đây nếu máy nhận."
-            }
+    private fun buildPopupContent(f: Focus): LinearLayout {
+        popupUpdater = null
+        return when (f) {
+            Focus.CPU -> cpuPopup()
+            Focus.RAM -> ramPopup()
+            Focus.TEMP -> tempPopup()
+            Focus.BAT -> batPopup()
+            Focus.NET -> netPopup()
+            Focus.CORES -> coresPopup()
+            Focus.APPS -> appsPopup()
+            Focus.STORAGE -> storagePopup()
         }
-        inspectorTitle.text = title
-        inspectorTitle.setTextColor(color)
-        inspectorBody.text = body
     }
 
-    private fun focusable(view: View, f: Focus, onClick: (() -> Unit)? = null) {
-        view.isClickable = true
-        view.setOnClickListener {
-            if (onClick != null) onClick()
-            pinned = if (pinned == f) null else f
-            refreshInspector()
+    private fun cpuPopup(): LinearLayout {
+        val frame = popupFrame("CPU", BLUE)
+        val head = bigValueRow(frame, BLUE)
+        val cores = CoreBarsView(this)
+        frame.addView(cores, LinearLayout.LayoutParams(-1, dp(66)).apply { topMargin = dp(8) })
+        val gpu = keyRow(frame, "GPU")
+        popupUpdater = { s ->
+            head.first.text = s.cpuPercent?.let { "${if (s.cpuEstimated) "~" else ""}$it%" } ?: "N/A"
+            head.second.text = if (s.cpuEstimated) "ước lượng từ xung nhịp\n(Android không cho app đọc tải thật)" else "mức tải"
+            cores.set(parseClocks(s.cpuCoreClocks))
+            gpu.text = s.gpu + (s.gpuMhz?.let { " · $it MHz" } ?: "") + (s.gpuLoadPercent?.let { " · $it%" } ?: "")
         }
-        view.setOnHoverListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_HOVER_ENTER -> {
-                    hovered = f
-                    refreshInspector()
-                }
-                MotionEvent.ACTION_HOVER_EXIT -> {
-                    if (hovered == f) hovered = null
-                    refreshInspector()
-                }
+        return frame
+    }
+
+    private fun ramPopup(): LinearLayout {
+        val frame = popupFrame("RAM", PURPLE)
+        val head = bigValueRow(frame, PURPLE)
+        val stack = StackBarView(this)
+        frame.addView(stack, LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(8) })
+        val used = keyRow(frame, "●  Đang dùng")
+        val avail = keyRow(frame, "●  Còn trống dùng ngay")
+        val cache = keyRow(frame, "Bộ nhớ đệm (tự giải phóng)")
+        val swap = keyRow(frame, "RAM ảo (swap)")
+        used.setTextColor(PURPLE)
+        avail.setTextColor(GREEN)
+        popupUpdater = { s ->
+            val total = max(1L, s.ramTotalMb).toFloat()
+            val pct = (s.ramUsedMb * 100L / max(1L, s.ramTotalMb)).toInt()
+            head.first.text = "$pct%"
+            head.second.text = "${fmtGb(s.ramUsedMb)} / ${fmtGb(s.ramTotalMb)}"
+            stack.set(listOf(s.ramUsedMb / total, (s.ramTotalMb - s.ramUsedMb) / total), listOf(PURPLE, GREEN_DIM))
+            used.text = fmtGb(s.ramUsedMb)
+            avail.text = fmtGb(s.ramTotalMb - s.ramUsedMb)
+            cache.text = s.cachedMb?.let { fmtGb(it) } ?: "N/A"
+            val swapTotal = s.swapTotalMb
+            swap.text = when {
+                swapTotal == null -> "N/A"
+                swapTotal <= 0L -> "không dùng"
+                else -> "${fmtGb(s.swapUsedMb ?: 0L)} / ${fmtGb(swapTotal)}"
             }
-            false
         }
+        return frame
+    }
+
+    private fun tempPopup(): LinearLayout {
+        val frame = popupFrame("NHIỆT ĐỘ", AMBER)
+        val head = bigValueRow(frame, AMBER)
+        val soc = keyRow(frame, "Chip (SoC)")
+        val socBar = ThinBarView(this)
+        frame.addView(socBar, LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(4) })
+        val batt = keyRow(frame, "Pin")
+        val battBar = ThinBarView(this)
+        frame.addView(battBar, LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(4) })
+        val strip = LevelStripView(this)
+        frame.addView(strip, LinearLayout.LayoutParams(-1, dp(16)).apply { topMargin = dp(12) })
+        val sys = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(TEXT)
+            setPadding(0, dp(6), 0, 0)
+        }
+        frame.addView(sys)
+        popupUpdater = { s ->
+            val main = s.socTempC ?: s.batteryTempC
+            head.first.text = if (main != null) "${StatsReader.fmt(main)}°C" else "N/A"
+            val d = tempTrend()
+            head.second.text = if (d == null) "đang thu thập xu hướng..." else String.format(Locale.US, "%+.1f°C so với ~2 phút trước", d)
+            soc.text = s.socTempC?.let { "${StatsReader.fmt(it)}°C" } ?: "N/A"
+            batt.text = s.batteryTempC?.let { "${StatsReader.fmt(it)}°C" } ?: "N/A"
+            socBar.set(((s.socTempC ?: 20f) - 20f) / 60f, tempColorSoc(s.socTempC))
+            battBar.set(((s.batteryTempC ?: 20f) - 20f) / 40f, tempColorBatt(s.batteryTempC))
+            strip.set(s.thermalLevel)
+            sys.text = if (s.thermalLevel in 0..6) "Hệ thống báo: ${s.thermal} (${s.thermalLevel}/6), ${thermalMeaning(s.thermalLevel)}" else "Hệ thống không báo mức nhiệt."
+        }
+        return frame
+    }
+
+    private fun batPopup(): LinearLayout {
+        val frame = popupFrame("PIN", GREEN)
+        val head = bigValueRow(frame, GREEN)
+        val bar = ThinBarView(this)
+        frame.addView(bar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(8) })
+        val current = keyRow(frame, "Dòng")
+        val power = keyRow(frame, "Công suất")
+        val note = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(MUTED)
+            setPadding(0, dp(6), 0, 0)
+        }
+        frame.addView(note)
+        popupUpdater = { s ->
+            head.first.text = "${s.batteryPercent ?: 0}%"
+            head.second.text = s.charging
+            bar.set((s.batteryPercent ?: 0) / 100f, batteryColor(s.batteryPercent))
+            current.text = s.currentMa?.let { "$it mA" } ?: "N/A"
+            power.text = s.powerW?.let { "${StatsReader.fmt(it)} W" } ?: "N/A"
+            note.text = if (s.charging.contains("giữ pin")) "Máy đang cắm điện nhưng tạm dừng sạc, thường do Bảo vệ pin." else " "
+        }
+        return frame
+    }
+
+    private fun netPopup(): LinearLayout {
+        val frame = popupFrame("MẠNG", GREEN)
+        val down = keyRow(frame, "↓ Tải xuống")
+        val up = keyRow(frame, "↑ Tải lên")
+        val peak = keyRow(frame, "Đỉnh trong 1 phút")
+        val total = keyRow(frame, "Tổng từ lúc bật máy")
+        down.setTextColor(GREEN)
+        up.setTextColor(BLUE)
+        popupUpdater = { s ->
+            down.text = s.downMbps?.let { String.format(Locale.US, "%.1f Mbps", it) } ?: "N/A"
+            up.text = s.upMbps?.let { String.format(Locale.US, "%.1f Mbps", it) } ?: "N/A"
+            val pd = downHistory.maxOrNull() ?: 0f
+            val pu = upHistory.maxOrNull() ?: 0f
+            peak.text = String.format(Locale.US, "↓ %.1f · ↑ %.1f Mbps", pd, pu)
+            val rx = TrafficStats.getTotalRxBytes()
+            val tx = TrafficStats.getTotalTxBytes()
+            val gb = 1024.0 * 1024.0 * 1024.0
+            total.text = if (rx >= 0L && tx >= 0L) String.format(Locale.US, "↓ %.2f · ↑ %.2f GB", rx / gb, tx / gb) else "N/A"
+        }
+        return frame
+    }
+
+    private fun coresPopup(): LinearLayout {
+        val frame = popupFrame("XUNG NHỊP TỪNG NHÂN · MHz", BLUE)
+        val cores = CoreBarsView(this)
+        frame.addView(cores, LinearLayout.LayoutParams(-1, dp(86)).apply { topMargin = dp(8) })
+        val high = keyRow(frame, "Cao nhất")
+        val low = keyRow(frame, "Thấp nhất")
+        popupUpdater = { s ->
+            val clocks = parseClocks(s.cpuCoreClocks)
+            cores.set(clocks)
+            high.text = clocks.maxOrNull()?.let { "$it MHz" } ?: "N/A"
+            low.text = clocks.minOrNull()?.let { "$it MHz" } ?: "N/A"
+        }
+        return frame
+    }
+
+    private fun appsPopup(): LinearLayout {
+        val frame = popupFrame("APP DÙNG NHIỀU · 24 GIỜ", BLUE)
+        if (!appsPermission) {
+            frame.addView(infoText("Bấm vào ô này để cấp quyền Usage Access."))
+            return frame
+        }
+        if (lastApps.isEmpty()) {
+            frame.addView(infoText("Chưa có dữ liệu."))
+            return frame
+        }
+        val top = max(1L, lastApps.maxOf { it.second })
+        for (item in lastApps) addBarRow(frame, item.first, formatMinutes(item.second), item.second.toFloat() / top.toFloat(), BLUE, 12.5f)
+        return frame
+    }
+
+    private fun storagePopup(): LinearLayout {
+        val frame = popupFrame("LƯU TRỮ", GREEN)
+        if (lastStorage.isEmpty()) {
+            frame.addView(infoText("Không đọc được dung lượng."))
+            return frame
+        }
+        for (r in lastStorage) addBarRow(frame, r.label, r.text, r.used, if (r.used >= 0.9f) RED else if (r.used >= 0.75f) AMBER else GREEN, 12.5f)
+        frame.addView(infoText("Ổ USB cắm vào hub sẽ hiện ở đây nếu máy nhận."))
+        return frame
     }
 
     // ------------------------------------------------------------------ actions
@@ -524,6 +745,14 @@ class MonitorActivity : Activity() {
         else -> GREEN
     }
 
+    private fun thermalColor(level: Int): Int = when (level) {
+        0 -> GREEN
+        1 -> TEAL
+        2 -> YELLOW
+        3 -> AMBER
+        else -> RED
+    }
+
     // ------------------------------------------------------------------ layout helpers
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
@@ -560,6 +789,7 @@ class MonitorActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(2), dp(4), dp(2), dp(4))
         }
         val gauge = RingGaugeView(this)
         col.addView(gauge, LinearLayout.LayoutParams(-1, -2))
@@ -596,7 +826,7 @@ class MonitorActivity : Activity() {
         root.addView(miniText, LinearLayout.LayoutParams(-1, -2))
 
         full = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(full, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(full, LinearLayout.LayoutParams(-1, -2))
 
         // ---- header: verdict + clean button ----
         val header = LinearLayout(this).apply {
@@ -688,7 +918,7 @@ class MonitorActivity : Activity() {
         focusable(netCard, Focus.NET)
         full.addView(netCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
-        // ---- history chart (takes the spare height) ----
+        // ---- history chart (fixed height, so nothing ever resizes) ----
         val chartCard = card()
         val chartHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -710,9 +940,8 @@ class MonitorActivity : Activity() {
         chartHeader.addView(ramLegend)
         chartCard.addView(chartHeader)
         historyChart = MiniHistoryView(this)
-        historyChart.minimumHeight = dp(70)
-        chartCard.addView(historyChart, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4) })
-        full.addView(chartCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        chartCard.addView(historyChart, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(4) })
+        full.addView(chartCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         // ---- cores ----
         coreCard = card()
@@ -744,37 +973,12 @@ class MonitorActivity : Activity() {
         focusable(storageCard, Focus.STORAGE)
         full.addView(storageCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
-        // ---- inspector ----
-        val inspector = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(9), dp(12), dp(10))
-            minimumHeight = dp(92)
-            background = roundRect((CARD and 0x00FFFFFF) or 0xFF000000.toInt(), 14, Color.rgb(46, 62, 92))
-        }
-        inspectorTitle = TextView(this).apply {
-            text = "Tổng quan"
-            textSize = 12.5f
-            setTextColor(TEXT)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        }
-        inspectorBody = TextView(this).apply {
-            text = "Rê chuột lên một ô, hoặc bấm vào, để xem chi tiết ở đây."
-            textSize = 11.5f
-            setTextColor(MUTED)
-            maxLines = 6
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(4), 0, 0)
-        }
-        inspector.addView(inspectorTitle)
-        inspector.addView(inspectorBody)
-        full.addView(inspector, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-
         full.addView(TextView(this).apply {
-            text = "DeX Monitor 0.10"
+            text = "DeX Monitor 0.11 · rê chuột hoặc bấm vào một ô để xem chi tiết"
             textSize = 9.5f
             setTextColor(DIM)
-            gravity = Gravity.END
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         scroll = ScrollView(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(BG1, BG2))
@@ -784,7 +988,7 @@ class MonitorActivity : Activity() {
         scroll.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
             val h = bottom - top
             val mini = h in 1 until dp(210)
-            val medium = h in dp(210) until dp(720)
+            val medium = h in dp(210) until dp(700)
             if (mini != isMini || medium != isMedium) scroll.post { applyMode(mini, medium) }
         }
         return scroll
@@ -800,12 +1004,18 @@ class MonitorActivity : Activity() {
         coreCard.visibility = listVisibility
         appCard.visibility = listVisibility
         storageCard.visibility = listVisibility
+        if (mini || medium) {
+            hovered = null
+            hidePopup()
+            updateHighlights()
+        }
     }
 
     companion object {
         private val BG1 = Color.rgb(9, 13, 24)
         private val BG2 = Color.rgb(15, 22, 36)
         private val CARD = Color.rgb(20, 27, 43)
+        private val CARD_HI = Color.rgb(27, 37, 60)
         private val STROKE = Color.rgb(31, 42, 61)
         private val TEXT = Color.rgb(236, 240, 247)
         private val MUTED = Color.rgb(142, 154, 175)
@@ -813,6 +1023,9 @@ class MonitorActivity : Activity() {
         private val BLUE = Color.rgb(105, 180, 255)
         private val PURPLE = Color.rgb(190, 160, 255)
         private val GREEN = Color.rgb(110, 220, 150)
+        private val GREEN_DIM = Color.argb(150, 110, 220, 150)
+        private val TEAL = Color.rgb(120, 220, 200)
+        private val YELLOW = Color.rgb(255, 214, 102)
         private val AMBER = Color.rgb(255, 176, 74)
         private val RED = Color.rgb(255, 99, 99)
     }
