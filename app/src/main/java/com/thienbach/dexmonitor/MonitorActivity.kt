@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
  * so the layout never shifts. Short windows collapse into a one-line bar.
  */
 class MonitorActivity : Activity() {
-    private enum class Focus { CPU, RAM, TEMP, BAT, NET, CORES, APPS, STORAGE }
+    private enum class Focus { CPU, RAM, TEMP, BAT, NET }
 
     private data class StorageRow(val label: String, val text: String, val used: Float)
 
@@ -52,7 +52,6 @@ class MonitorActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var miniText: TextView
     private lateinit var full: LinearLayout
-    private lateinit var coreCard: LinearLayout
     private lateinit var appCard: LinearLayout
     private lateinit var storageCard: LinearLayout
     private var isMini = false
@@ -81,7 +80,6 @@ class MonitorActivity : Activity() {
     private lateinit var cpuLegend: TextView
     private lateinit var ramLegend: TextView
     private lateinit var historyChart: MiniHistoryView
-    private lateinit var coreBars: CoreBarsView
 
     // compact lists
     private lateinit var appList: LinearLayout
@@ -201,7 +199,6 @@ class MonitorActivity : Activity() {
         historyChart.addSample(cpuP, ramPercent)
         cpuLegend.text = "●  CPU " + (if (cpuP != null) "$approx$cpuP%" else "N/A")
         ramLegend.text = "●  RAM $ramPercent%"
-        coreBars.set(parseClocks(s.cpuCoreClocks))
 
         updateMini(cpuText, cpuP, ramPercent, tempText, batP, s)
 
@@ -276,7 +273,7 @@ class MonitorActivity : Activity() {
             return
         }
         val top = max(1L, lastApps.maxOf { it.second })
-        for (item in lastApps.take(3)) addBarRow(appList, item.first, formatMinutes(item.second), item.second.toFloat() / top.toFloat(), BLUE, 12f)
+        for (item in lastApps.take(5)) addBarRow(appList, item.first, formatMinutes(item.second), item.second.toFloat() / top.toFloat(), BLUE, 12f)
     }
 
     private fun addBarRow(parent: LinearLayout, label: String, value: String, fraction: Float, color: Int, size: Float) {
@@ -518,21 +515,18 @@ class MonitorActivity : Activity() {
             Focus.TEMP -> tempPopup()
             Focus.BAT -> batPopup()
             Focus.NET -> netPopup()
-            Focus.CORES -> coresPopup()
-            Focus.APPS -> appsPopup()
-            Focus.STORAGE -> storagePopup()
         }
     }
 
     private fun cpuPopup(): LinearLayout {
-        val frame = popupFrame("CPU", BLUE)
+        val frame = popupFrame("CPU · XUNG NHỊP TỪNG NHÂN (MHz)", BLUE)
         val head = bigValueRow(frame, BLUE)
         val cores = CoreBarsView(this)
         frame.addView(cores, LinearLayout.LayoutParams(-1, dp(66)).apply { topMargin = dp(8) })
         val gpu = keyRow(frame, "GPU")
         popupUpdater = { s ->
             head.first.text = s.cpuPercent?.let { "${if (s.cpuEstimated) "~" else ""}$it%" } ?: "N/A"
-            head.second.text = if (s.cpuEstimated) "ước lượng từ xung nhịp\n(Android không cho app đọc tải thật)" else "mức tải"
+            head.second.text = if (s.cpuEstimated) "ước lượng theo xung nhịp" else "mức tải"
             cores.set(parseClocks(s.cpuCoreClocks))
             gpu.text = s.gpu + (s.gpuMhz?.let { " · $it MHz" } ?: "") + (s.gpuLoadPercent?.let { " · $it%" } ?: "")
         }
@@ -644,47 +638,6 @@ class MonitorActivity : Activity() {
             val gb = 1024.0 * 1024.0 * 1024.0
             total.text = if (rx >= 0L && tx >= 0L) String.format(Locale.US, "↓ %.2f · ↑ %.2f GB", rx / gb, tx / gb) else "N/A"
         }
-        return frame
-    }
-
-    private fun coresPopup(): LinearLayout {
-        val frame = popupFrame("XUNG NHỊP TỪNG NHÂN · MHz", BLUE)
-        val cores = CoreBarsView(this)
-        frame.addView(cores, LinearLayout.LayoutParams(-1, dp(86)).apply { topMargin = dp(8) })
-        val high = keyRow(frame, "Cao nhất")
-        val low = keyRow(frame, "Thấp nhất")
-        popupUpdater = { s ->
-            val clocks = parseClocks(s.cpuCoreClocks)
-            cores.set(clocks)
-            high.text = clocks.maxOrNull()?.let { "$it MHz" } ?: "N/A"
-            low.text = clocks.minOrNull()?.let { "$it MHz" } ?: "N/A"
-        }
-        return frame
-    }
-
-    private fun appsPopup(): LinearLayout {
-        val frame = popupFrame("APP DÙNG NHIỀU · 24 GIỜ", BLUE)
-        if (!appsPermission) {
-            frame.addView(infoText("Bấm vào ô này để cấp quyền Usage Access."))
-            return frame
-        }
-        if (lastApps.isEmpty()) {
-            frame.addView(infoText("Chưa có dữ liệu."))
-            return frame
-        }
-        val top = max(1L, lastApps.maxOf { it.second })
-        for (item in lastApps) addBarRow(frame, item.first, formatMinutes(item.second), item.second.toFloat() / top.toFloat(), BLUE, 12.5f)
-        return frame
-    }
-
-    private fun storagePopup(): LinearLayout {
-        val frame = popupFrame("LƯU TRỮ", GREEN)
-        if (lastStorage.isEmpty()) {
-            frame.addView(infoText("Không đọc được dung lượng."))
-            return frame
-        }
-        for (r in lastStorage) addBarRow(frame, r.label, r.text, r.used, if (r.used >= 0.9f) RED else if (r.used >= 0.75f) AMBER else GREEN, 12.5f)
-        frame.addView(infoText("Ổ USB cắm vào hub sẽ hiện ở đây nếu máy nhận."))
         return frame
     }
 
@@ -943,21 +896,13 @@ class MonitorActivity : Activity() {
         chartCard.addView(historyChart, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(4) })
         full.addView(chartCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
-        // ---- cores ----
-        coreCard = card()
-        coreCard.addView(sectionTitle("XUNG NHỊP TỪNG NHÂN · MHz"))
-        coreBars = CoreBarsView(this)
-        coreCard.addView(coreBars, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(6) })
-        focusable(coreCard, Focus.CORES)
-        full.addView(coreCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-
         // ---- apps ----
         appCard = card()
         appCard.addView(sectionTitle("APP DÙNG NHIỀU · 24 GIỜ"))
         appList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         appList.addView(infoText("Đang đọc..."))
         appCard.addView(appList)
-        focusable(appCard, Focus.APPS) {
+        appCard.setOnClickListener {
             if (!appsPermission) {
                 try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } catch (_: Exception) { }
             }
@@ -970,11 +915,10 @@ class MonitorActivity : Activity() {
         storageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         storageList.addView(infoText("Đang đọc..."))
         storageCard.addView(storageList)
-        focusable(storageCard, Focus.STORAGE)
         full.addView(storageCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         full.addView(TextView(this).apply {
-            text = "DeX Monitor 0.11 · rê chuột hoặc bấm vào một ô để xem chi tiết"
+            text = "DeX Monitor 0.12 · rê chuột vào vòng đo hoặc ô mạng để xem thêm"
             textSize = 9.5f
             setTextColor(DIM)
             gravity = Gravity.CENTER
@@ -994,14 +938,13 @@ class MonitorActivity : Activity() {
         return scroll
     }
 
-    /** Mini: one-line bar. Medium (shorter window): hide the three list cards so everything still fits. */
+    /** Mini: one-line bar. Medium (shorter window): hide the apps and storage cards so everything still fits. */
     private fun applyMode(mini: Boolean, medium: Boolean) {
         isMini = mini
         isMedium = medium
         full.visibility = if (mini) View.GONE else View.VISIBLE
         miniText.visibility = if (mini) View.VISIBLE else View.GONE
         val listVisibility = if (medium) View.GONE else View.VISIBLE
-        coreCard.visibility = listVisibility
         appCard.visibility = listVisibility
         storageCard.visibility = listVisibility
         if (mini || medium) {
