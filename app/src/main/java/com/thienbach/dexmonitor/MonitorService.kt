@@ -435,7 +435,7 @@ class MonitorService : Service() {
         ramValue = addMetric(ctx, metrics, "RAM", "N/A", Color.rgb(190, 160, 255))
         tempValue = addMetric(ctx, metrics, "TEMP", "N/A", Color.rgb(255, 190, 90))
         batteryValue = addMetric(ctx, metrics, "BATTERY", "N/A", Color.rgb(110, 220, 150))
-        root.addView(metrics, LinearLayout.LayoutParams(-1, dp(40)))
+        root.addView(metrics, LinearLayout.LayoutParams(-1, dp(56)))
 
         networkValue = TextView(ctx).apply {
             text = "↓  N/A Mbps      ↑  N/A Mbps"
@@ -1084,6 +1084,7 @@ class MonitorService : Service() {
         const val EXTRA_MEDIA_PLAYING = "media_playing"
         const val EXTRA_MEDIA_DURATION = "media_duration"
         const val EXTRA_MEDIA_POSITION = "media_position"
+        const val EXTRA_MEDIA_ACTIONS = "media_actions"
         private val MEDIA_PACKAGES = setOf(
             "com.google.android.youtube", "com.spotify.music", "com.sec.android.app.music",
             "com.google.android.apps.youtube.music", "com.vanced.android.youtube",
