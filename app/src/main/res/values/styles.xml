@@ -8,5 +8,5 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#090D18</item>
     </style>
-    <string name="hotkey_service_description">Cho phép DeX Monitor nhận phím tắt Ctrl+Shift+Esc hoặc Ctrl+Alt+Del để mở cửa sổ giám sát. Dịch vụ chỉ kiểm tra tổ hợp phím, không đọc nội dung màn hình và không lưu hay gửi dữ liệu.</string>
+    <string name="hotkey_service_description">Cho phép DeX Monitor nhận phím tắt Ctrl+Shift+Esc hoặc Ctrl+Alt+Del và nhận biết ứng dụng YouTube đang ở phía trước để áp dụng chế độ âm thanh tự động. Dịch vụ không đọc nội dung màn hình, không ghi lại nội dung và không gửi dữ liệu.</string>
 </resources>
