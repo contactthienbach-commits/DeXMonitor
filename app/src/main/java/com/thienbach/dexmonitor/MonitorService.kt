@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -63,6 +64,7 @@ class MonitorService : Service() {
     private var lastUsageRefresh = 0L
     private var overlayAttached = false
     private var overlayDisplayId = -1
+    private var overlayDisplaySignature: String? = null
     private var presentation: Presentation? = null
     private val diagLines = ArrayList<String>()
     private var displayListenerRegistered = false
@@ -75,8 +77,16 @@ class MonitorService : Service() {
         override fun onDisplayAdded(displayId: Int) = scheduleDisplayStateCheck()
         override fun onDisplayRemoved(displayId: Int) = scheduleDisplayStateCheck()
         override fun onDisplayChanged(displayId: Int) {
-            // Recreate on configuration changes too (rotation, resolution or density).
-            if (overlayAttached && overlayDisplayId == displayId) removeOverlay()
+            // Android may report display changes for reasons unrelated to geometry.
+            // Rebuild only when the attached display's actual configuration changed.
+            if (overlayAttached && overlayDisplayId == displayId) {
+                val changed = try {
+                    overlayDisplaySignature != displaySignature(displayManager.getDisplay(displayId))
+                } catch (_: Exception) {
+                    true
+                }
+                if (changed) removeOverlay()
+            }
             scheduleDisplayStateCheck()
         }
     }
@@ -179,6 +189,13 @@ class MonitorService : Service() {
         return preferred ?: usable.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY }
     }
 
+    private fun displaySignature(display: Display): String {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        return "${display.displayId}:${display.state}:${display.rotation}:${metrics.widthPixels}x${metrics.heightPixels}:${metrics.densityDpi}"
+    }
+
     private fun displaysReport(): String {
         val all = allDisplays().joinToString(" | ") {
             "id=${it.displayId} \"${it.name}\" state=${it.state} flags=0x${Integer.toHexString(it.flags)}"
@@ -222,6 +239,7 @@ class MonitorService : Service() {
         }
         overlayAttached = ok
         overlayDisplayId = if (ok) target.displayId else -1
+        overlayDisplaySignature = if (ok) displaySignature(target) else null
         if (!ok) diagLines.add("Không cách nào gắn được thanh lên màn hình.")
         saveDiag()
     }
@@ -414,6 +432,7 @@ class MonitorService : Service() {
         detachViews()
         overlayAttached = false
         overlayDisplayId = -1
+        overlayDisplaySignature = null
     }
 
     private fun applyParams() {
