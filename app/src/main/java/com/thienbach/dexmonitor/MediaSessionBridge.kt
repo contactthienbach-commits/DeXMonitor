@@ -5,6 +5,9 @@ import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.media.session.MediaSessionManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -16,14 +19,34 @@ import android.service.notification.StatusBarNotification
 class MediaSessionBridge : NotificationListenerService() {
     private var callback: MediaController.Callback? = null
     private var callbackController: MediaController? = null
+    private var sessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         refreshSessions()
+        try {
+            val manager = getSystemService(MediaSessionManager::class.java)
+            val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+                chooseController(controllers.orEmpty())
+            }
+            sessionsListener = listener
+            manager.addOnActiveSessionsChangedListener(
+                listener,
+                ComponentName(this, MediaSessionBridge::class.java),
+                Handler(Looper.getMainLooper())
+            )
+        } catch (_: Exception) { }
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        try {
+            sessionsListener?.let {
+                getSystemService(MediaSessionManager::class.java)
+                    .removeOnActiveSessionsChangedListener(it)
+            }
+        } catch (_: Exception) { }
+        sessionsListener = null
         activeController = null
         broadcastState()
     }
@@ -34,10 +57,6 @@ class MediaSessionBridge : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         refreshSessions()
-    }
-
-    override fun onActiveSessionsChanged(controllers: List<MediaController>?) {
-        chooseController(controllers.orEmpty())
     }
 
     private fun refreshSessions() {
