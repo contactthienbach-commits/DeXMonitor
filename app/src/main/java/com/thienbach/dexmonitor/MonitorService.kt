@@ -505,6 +505,11 @@ class MonitorService : Service() {
                 if (overlayAttached) {
                     handler.removeCallbacks(ticker)
                     handler.post(ticker)
+                } else {
+                    // Display enumeration can settle shortly after DeX connects.
+                    // Retry a failed attach instead of waiting for another display event.
+                    handler.removeCallbacks(displayStateCheck)
+                    handler.postDelayed(displayStateCheck, 5_000L)
                 }
             }
         }
