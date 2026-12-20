@@ -499,7 +499,7 @@ class MonitorService : Service() {
                 override fun onStopTrackingTouch(bar: SeekBar?) {
                     userSeeking = false
                     if (mediaDurationMs > 0L) {
-                        MediaSessionBridge.seekTo(mediaDurationMs * progress / 1000L)
+                        MediaSessionBridge.seekTo(mediaDurationMs * (bar?.progress ?: 0) / 1000L)
                     }
                 }
             })
