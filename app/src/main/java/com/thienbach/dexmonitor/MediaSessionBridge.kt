@@ -123,12 +123,12 @@ class MediaSessionBridge : NotificationListenerService() {
             private set
 
         private fun actions(): Long = activeController?.playbackState?.actions ?: 0L
-        fun canPlayPause(): Boolean = actions() and (
+        fun canPlayPause(): Boolean = (actions() and (
             PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE
-        ) != 0L
-        fun canSkipPrevious(): Boolean = actions() and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
-        fun canSkipNext(): Boolean = actions() and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
-        fun canSeek(): Boolean = actions() and PlaybackState.ACTION_SEEK_TO != 0L
+        )) != 0L
+        fun canSkipPrevious(): Boolean = (actions() and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
+        fun canSkipNext(): Boolean = (actions() and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
+        fun canSeek(): Boolean = (actions() and PlaybackState.ACTION_SEEK_TO) != 0L
 
         fun previous(): Boolean {
             val c = activeController ?: return false
@@ -142,11 +142,11 @@ class MediaSessionBridge : NotificationListenerService() {
             val available = state?.actions ?: 0L
             return try {
                 if (state?.state == PlaybackState.STATE_PLAYING) {
-                    if (available and PlaybackState.ACTION_PAUSE != 0L) c.transportControls.pause()
-                    else if (available and PlaybackState.ACTION_PLAY_PAUSE != 0L) c.transportControls.pause()
+                    if ((available and PlaybackState.ACTION_PAUSE) != 0L) c.transportControls.pause()
+                    else if ((available and PlaybackState.ACTION_PLAY_PAUSE) != 0L) c.transportControls.pause()
                     else return false
                 } else {
-                    if (available and PlaybackState.ACTION_PLAY != 0L) c.transportControls.play()
+                    if ((available and PlaybackState.ACTION_PLAY) != 0L) c.transportControls.play()
                     else if (available and PlaybackState.ACTION_PLAY_PAUSE != 0L) c.transportControls.play()
                     else return false
                 }
