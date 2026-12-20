@@ -6,8 +6,8 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Listens for hardware key shortcuts only (Ctrl+Shift+Esc or Ctrl+Alt+Del) and opens the monitor window.
- * It does not read screen content and does not store or send any key.
+ * Handles hardware shortcuts and observes foreground package changes for YouTube audio profiles.
+ * It does not retrieve window content or record screen text.
  */
 class HotkeyService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -17,7 +17,14 @@ class HotkeyService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        SoundProfileController.disable()
+    }
+
+    override fun onDestroy() {
+        SoundProfileController.disable()
+        super.onDestroy()
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
