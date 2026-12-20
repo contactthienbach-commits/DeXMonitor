@@ -1,6 +1,9 @@
 package com.thienbach.dexmonitor
 
 import android.content.Context
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.os.Build
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
@@ -41,8 +44,16 @@ object SoundProfileController {
     fun setAutoEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_AUTO, enabled).apply()
-        if (!enabled && autoApplied) disable()
-        else if (enabled) lastStatus = "Tự động đã bật. Mở YouTube để áp dụng."
+        if (!enabled && autoApplied) {
+            disable()
+        } else if (enabled) {
+            val foreground = currentForegroundPackage(context)
+            if (foreground == YOUTUBE_PACKAGE) {
+                apply(selected(context), automatic = true)
+            } else {
+                lastStatus = "Tự động đã bật. Sẽ áp dụng khi YouTube được mở."
+            }
+        }
     }
 
     fun select(context: Context, profile: String): Boolean {
@@ -50,6 +61,38 @@ object SoundProfileController {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_PROFILE, safe).apply()
         return apply(safe, automatic = false)
+    }
+
+
+    /**
+     * Checks the most recent foreground transition when Auto is enabled while
+     * YouTube is already open. This relies on the existing Usage Access grant;
+     * the accessibility service remains the live foreground-change listener.
+     */
+    private fun currentForegroundPackage(context: Context): String? {
+        return try {
+            val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val events = manager.queryEvents(now - 60_000L, now)
+            val event = UsageEvents.Event()
+            var latestPackage: String? = null
+            var latestTime = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val foregroundEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+                } else {
+                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                }
+                if (foregroundEvent && event.timeStamp >= latestTime) {
+                    latestTime = event.timeStamp
+                    latestPackage = event.packageName
+                }
+            }
+            latestPackage
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun onForegroundPackage(context: Context, packageName: String?) {
