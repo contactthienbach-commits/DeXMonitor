@@ -1,6 +1,9 @@
 name: Build APK
 
 on:
+  concurrency:
+    group: dexmonitor-build-${{ github.ref }}
+    cancel-in-progress: true
   push:
     branches: [ main, master, redesign ]
   workflow_dispatch:
