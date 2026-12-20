@@ -1000,4 +1000,3 @@ class MonitorActivity : Activity() {
         private val RED = Color.rgb(255, 105, 119)
     }
 }
-}
