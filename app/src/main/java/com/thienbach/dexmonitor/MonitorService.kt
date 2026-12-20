@@ -1036,8 +1036,8 @@ class MonitorService : Service() {
         mediaPreviousButton?.alpha = if (MediaSessionBridge.canSkipPrevious()) 1f else 0.35f
         mediaNextButton?.alpha = if (MediaSessionBridge.canSkipNext()) 1f else 0.35f
         mediaProgress?.isEnabled = hasSession && MediaSessionBridge.canSeek()
-        val listenerAccess = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-            .orEmpty().contains(packageName)
+        val enabledListeners = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+        val listenerAccess = packageName?.let { enabledListeners.contains(it) } ?: false
         mediaStatus?.text = when {
             !listenerAccess -> "CẦN CẤP QUYỀN · Chạm để bật Truy cập thông báo."
             !hasSession -> "Đang chờ YouTube hoặc ứng dụng nhạc mở MediaSession."
