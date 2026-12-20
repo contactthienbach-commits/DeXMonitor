@@ -18,7 +18,7 @@ class HotkeyService : AccessibilityService() {
             lastForegroundPackage = packageName
             SoundProfileController.onForegroundPackage(this, packageName)
             sendBroadcast(Intent(MonitorService.ACTION_MEDIA_APP_CHANGED).apply {
-                setPackage(packageName = this@HotkeyService.packageName)
+                setPackage(this@HotkeyService.packageName)
                 putExtra(MonitorService.EXTRA_MEDIA_PACKAGE, packageName)
             })
         }
