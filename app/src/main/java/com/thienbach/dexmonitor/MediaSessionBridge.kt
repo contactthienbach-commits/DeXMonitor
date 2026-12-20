@@ -15,6 +15,7 @@ import android.service.notification.StatusBarNotification
  */
 class MediaSessionBridge : NotificationListenerService() {
     private var callback: MediaController.Callback? = null
+    private var callbackController: MediaController? = null
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -58,7 +59,8 @@ class MediaSessionBridge : NotificationListenerService() {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
         } ?: controllers.firstOrNull()
         activeController = selected
-        callback?.let { old -> try { activeController?.unregisterCallback(old) } catch (_: Exception) { } }
+        callback?.let { old -> try { callbackController?.unregisterCallback(old) } catch (_: Exception) { } }
+        callbackController = selected
         callback = selected?.let {
             object : MediaController.Callback() {
                 override fun onMetadataChanged(metadata: MediaMetadata?) = broadcastState()
