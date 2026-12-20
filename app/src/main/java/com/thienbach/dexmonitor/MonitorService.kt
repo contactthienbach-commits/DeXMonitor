@@ -236,9 +236,17 @@ class MonitorService : Service() {
         }
     }
 
-    private fun initialX(): Int = prefs.getInt("pos_x", 0)
+    // Persist drag offsets in dp so the position survives display/DPI changes.
+    // Fall back to legacy pixel values once for users upgrading from older builds.
+    private fun initialX(): Int = if (prefs.contains("pos_x_dp")) {
+        dp(prefs.getInt("pos_x_dp", 0))
+    } else {
+        prefs.getInt("pos_x", 0)
+    }
 
-    private fun initialY(): Int = if (prefs.contains("pos_y")) {
+    private fun initialY(): Int = if (prefs.contains("pos_y_dp")) {
+        dp(prefs.getInt("pos_y_dp", 0))
+    } else if (prefs.contains("pos_y")) {
         prefs.getInt("pos_y", 0)
     } else {
         dp(prefs.getInt("bottom_offset", 58).coerceIn(32, 120))
@@ -458,7 +466,12 @@ class MonitorService : Service() {
             }
             MotionEvent.ACTION_UP -> {
                 if (dragged) {
-                    prefs.edit().putInt("pos_x", p.x).putInt("pos_y", p.y).apply()
+                    prefs.edit()
+                        .putInt("pos_x_dp", (p.x / density).roundToInt())
+                        .putInt("pos_y_dp", (p.y / density).roundToInt())
+                        .remove("pos_x")
+                        .remove("pos_y")
+                        .apply()
                 } else {
                     toggleExpanded()
                 }
