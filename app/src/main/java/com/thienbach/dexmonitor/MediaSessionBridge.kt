@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -83,6 +84,8 @@ class MediaSessionBridge : NotificationListenerService() {
                 ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "")
             putExtra(MonitorService.EXTRA_MEDIA_PLAYING, state == PlaybackState.STATE_PLAYING)
             putExtra(MonitorService.EXTRA_MEDIA_PACKAGE, controller?.packageName ?: "")
+            putExtra(MonitorService.EXTRA_MEDIA_DURATION, metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+            putExtra(MonitorService.EXTRA_MEDIA_POSITION, controller?.playbackState?.position ?: 0L)
         })
     }
 
@@ -105,6 +108,18 @@ class MediaSessionBridge : NotificationListenerService() {
 
         fun next() {
             try { activeController?.transportControls?.skipToNext() } catch (_: Exception) { }
+        }
+
+        fun seekTo(positionMs: Long) {
+            try { activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L)) } catch (_: Exception) { }
+        }
+
+        fun currentPosition(): Long {
+            val state = activeController?.playbackState ?: return 0L
+            val elapsed = (SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
+            val projected = state.position + (elapsed * state.playbackSpeed).toLong()
+            val duration = activeController?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: Long.MAX_VALUE
+            return projected.coerceIn(0L, duration.coerceAtLeast(0L))
         }
     }
 }
