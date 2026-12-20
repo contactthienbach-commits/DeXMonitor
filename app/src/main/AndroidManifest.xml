@@ -51,6 +51,16 @@
             android:exported="false" />
 
         <service
+            android:name=".MediaSessionBridge"
+            android:label="DeX Monitor – Điều khiển nhạc"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".HotkeyService"
             android:label="DeX Monitor – Phím tắt"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
