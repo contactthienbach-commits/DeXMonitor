@@ -162,7 +162,11 @@ class MonitorActivity : Activity() {
         val cpuP = s.cpuPercent
         val cpuText = if (cpuP != null) "$approx$cpuP%" else "N/A"
         cpuGauge.set((cpuP ?: 0) / 100f, loadColor(cpuP ?: 0, BLUE), cpuText, "CPU")
-        cpuCaption.text = if (s.cpuEstimated) "ước lượng" else "mức tải"
+        cpuCaption.text = when {
+            s.cpuIsAppUsage -> "riêng DeX Monitor"
+            s.cpuEstimated -> "ước lượng"
+            else -> "toàn hệ thống"
+        }
 
         val ramPercent = if (s.ramTotalMb > 0L) ((s.ramUsedMb * 100L) / s.ramTotalMb).toInt() else 0
         ramGauge.set(ramPercent / 100f, loadColor(ramPercent, PURPLE), "$ramPercent%", "RAM")
@@ -197,7 +201,7 @@ class MonitorActivity : Activity() {
         downSpark.add(s.downMbps)
         upSpark.add(s.upMbps)
         historyChart.addSample(cpuP, ramPercent)
-        cpuLegend.text = "●  CPU " + (if (cpuP != null) "$approx$cpuP%" else "N/A")
+        cpuLegend.text = "●  " + (if (s.cpuIsAppUsage) "APP CPU " else "CPU ") + (if (cpuP != null) "$approx$cpuP%" else "—")
         ramLegend.text = "●  RAM $ramPercent%"
 
         updateMini(cpuText, cpuP, ramPercent, tempText, batP, s)
@@ -525,8 +529,12 @@ class MonitorActivity : Activity() {
         frame.addView(cores, LinearLayout.LayoutParams(-1, dp(66)).apply { topMargin = dp(8) })
         val gpu = keyRow(frame, "GPU")
         popupUpdater = { s ->
-            head.first.text = s.cpuPercent?.let { "${if (s.cpuEstimated) "~" else ""}$it%" } ?: "N/A"
-            head.second.text = if (s.cpuEstimated) "ước lượng theo xung nhịp" else "mức tải"
+            head.first.text = s.cpuPercent?.let { "${if (s.cpuEstimated) "~" else ""}$it%" } ?: "—"
+            head.second.text = when {
+                s.cpuIsAppUsage -> "mức dùng riêng DeX Monitor, không phải toàn hệ thống"
+                s.cpuEstimated -> "ước lượng theo xung nhịp"
+                else -> "mức tải toàn hệ thống"
+            }
             cores.set(parseClocks(s.cpuCoreClocks))
             gpu.text = s.gpu + (s.gpuMhz?.let { " · $it MHz" } ?: "") + (s.gpuLoadPercent?.let { " · $it%" } ?: "")
         }
