@@ -74,7 +74,11 @@ class MonitorService : Service() {
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = scheduleDisplayStateCheck()
         override fun onDisplayRemoved(displayId: Int) = scheduleDisplayStateCheck()
-        override fun onDisplayChanged(displayId: Int) = scheduleDisplayStateCheck()
+        override fun onDisplayChanged(displayId: Int) {
+            // Recreate on configuration changes too (rotation, resolution or density).
+            if (overlayAttached && overlayDisplayId == displayId) removeOverlay()
+            scheduleDisplayStateCheck()
+        }
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -520,6 +524,9 @@ class MonitorService : Service() {
         val target = pickTargetDisplay()
         if (target == null) {
             if (overlayAttached) removeOverlay()
+            // A display can temporarily disappear while DeX is switching modes.
+            // Keep checking so the overlay can recover even if no later callback arrives.
+            scheduleDisplayRetry()
         } else {
             if (overlayAttached && overlayDisplayId != target.displayId) removeOverlay()
             if (!overlayAttached && Settings.canDrawOverlays(this)) {
