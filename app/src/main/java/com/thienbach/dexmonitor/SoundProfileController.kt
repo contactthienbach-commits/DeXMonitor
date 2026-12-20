@@ -75,7 +75,7 @@ object SoundProfileController {
     }
 
     fun select(context: Context, profile: String, automatic: Boolean = false): Boolean {
-        val safe = if (profile in profiles) profile else STANDARD
+        val safe = if (profile == CUSTOM || profile in profiles) profile else STANDARD
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_PROFILE, safe).apply()
         return apply(context, safe, automatic = automatic)
@@ -116,7 +116,7 @@ object SoundProfileController {
     fun onForegroundPackage(context: Context, packageName: String?) {
         if (!isAutoEnabled(context)) return
         if (packageName == YOUTUBE_PACKAGE) {
-            apply(selected(context), automatic = true)
+            apply(context, selected(context), automatic = true)
         } else if (autoApplied) {
             disable()
         }
