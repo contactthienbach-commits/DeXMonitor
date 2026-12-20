@@ -699,7 +699,7 @@ class MonitorService : Service() {
 
     private fun showMediaControls(packageName: String?) {
         activeMediaPackage = packageName
-        val supported = packageName in MEDIA_PACKAGES
+        val supported = packageName != null && packageName in MEDIA_PACKAGES
         mediaControls?.visibility = if (supported) View.VISIBLE else View.GONE
         if (supported) refreshMediaControls()
     }
@@ -710,7 +710,7 @@ class MonitorService : Service() {
             SoundProfileController.YOUTUBE_PACKAGE -> "YOUTUBE"
             "com.spotify.music" -> "SPOTIFY"
             "com.sec.android.app.music" -> "SAMSUNG MUSIC"
-            "com.google.android.music" -> "YOUTUBE MUSIC"
+            "com.google.android.apps.youtube.music" -> "YOUTUBE MUSIC"
             "com.google.android.youtube music" -> "YOUTUBE MUSIC"
             "com.vanced.android.youtube", "app.revanced.android.youtube" -> "YOUTUBE"
             "org.videolan.vlc" -> "VLC"
