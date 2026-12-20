@@ -56,6 +56,10 @@ class MonitorService : Service() {
     private var mediaTitle: TextView? = null
     private var mediaArtist: TextView? = null
     private var mediaPlayButton: TextView? = null
+    private var mediaProgress: SeekBar? = null
+    private var mediaTime: TextView? = null
+    private var mediaDurationMs = 0L
+    private var userSeeking = false
     private var mediaProfileRow: LinearLayout? = null
     private var eqPanel: LinearLayout? = null
     private var eqToggle: TextView? = null
@@ -112,7 +116,9 @@ class MonitorService : Service() {
                 mediaTitle?.text = intent.getStringExtra(EXTRA_MEDIA_TITLE).orEmpty().ifBlank { "Chưa có thông tin bài hát" }
                 mediaArtist?.text = intent.getStringExtra(EXTRA_MEDIA_ARTIST).orEmpty()
                 mediaPlaying = intent.getBooleanExtra(EXTRA_MEDIA_PLAYING, false)
+                mediaDurationMs = intent.getLongExtra(EXTRA_MEDIA_DURATION, 0L).coerceAtLeast(0L)
                 mediaPlayButton?.text = if (mediaPlaying) "Ⅱ" else "▶"
+                updateMediaProgress(intent.getLongExtra(EXTRA_MEDIA_POSITION, 0L))
                 if (!packageName.isNullOrBlank()) {
                     activeMediaPackage = packageName
                     showMediaControls(packageName)
@@ -138,6 +144,7 @@ class MonitorService : Service() {
                 handler.postDelayed(this, 1500L)
                 return
             }
+            updateMediaProgress(MediaSessionBridge.currentPosition())
             val approx = if (s.cpuEstimated) "~" else ""
             cpuValue.text = s.cpuPercent?.let { "$approx$it%" } ?: "N/A"
             ramValue.text = String.format(Locale.US, "%.1f / %.1f GB", s.ramUsedMb / 1024.0, s.ramTotalMb / 1024.0)
@@ -476,6 +483,36 @@ class MonitorService : Service() {
         trackRow.addView(mediaPlayButton)
         trackRow.addView(transportButton("▶|") { MediaSessionBridge.next() })
         media.addView(trackRow, LinearLayout.LayoutParams(-1, -2))
+
+        val timelineRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        mediaProgress = SeekBar(ctx).apply {
+            max = 1000
+            progress = 0
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) userSeeking = true
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) { userSeeking = true }
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    userSeeking = false
+                    if (mediaDurationMs > 0L) {
+                        MediaSessionBridge.seekTo(mediaDurationMs * progress / 1000L)
+                    }
+                }
+            })
+        }
+        timelineRow.addView(mediaProgress, LinearLayout.LayoutParams(0, dp(25), 1f))
+        mediaTime = TextView(ctx).apply {
+            text = "0:00 / 0:00"
+            textSize = 9f
+            setTextColor(Color.rgb(155, 165, 180))
+            setPadding(dp(5), 0, 0, 0)
+        }
+        timelineRow.addView(mediaTime)
+        media.addView(timelineRow, LinearLayout.LayoutParams(-1, -2))
 
         val profileRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -901,6 +938,22 @@ class MonitorService : Service() {
         eqSeekBars.forEachIndexed { index, seek -> seek.progress = levels.getOrElse(index) { 0 } + 15 }
     }
 
+    private fun updateMediaProgress(positionMs: Long) {
+        val duration = mediaDurationMs
+        if (duration <= 0L) {
+            mediaProgress?.isEnabled = false
+            mediaTime?.text = "0:00 / --:--"
+            return
+        }
+        mediaProgress?.isEnabled = MediaSessionBridge.activeController != null
+        if (!userSeeking) mediaProgress?.progress = (positionMs.coerceIn(0L, duration) * 1000L / duration).toInt()
+        fun time(ms: Long): String {
+            val total = (ms / 1000L).toInt()
+            return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
+        }
+        mediaTime?.text = time(positionMs) + " / " + time(duration)
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(displayStateCheck)
         removeOverlay()
@@ -925,6 +978,8 @@ class MonitorService : Service() {
         const val EXTRA_MEDIA_TITLE = "media_title"
         const val EXTRA_MEDIA_ARTIST = "media_artist"
         const val EXTRA_MEDIA_PLAYING = "media_playing"
+        const val EXTRA_MEDIA_DURATION = "media_duration"
+        const val EXTRA_MEDIA_POSITION = "media_position"
         private val MEDIA_PACKAGES = setOf(
             "com.google.android.youtube", "com.spotify.music", "com.sec.android.app.music",
             "com.google.android.apps.youtube.music", "com.vanced.android.youtube",
