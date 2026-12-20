@@ -113,7 +113,10 @@ class MonitorService : Service() {
                 mediaArtist?.text = intent.getStringExtra(EXTRA_MEDIA_ARTIST).orEmpty()
                 mediaPlaying = intent.getBooleanExtra(EXTRA_MEDIA_PLAYING, false)
                 mediaPlayButton?.text = if (mediaPlaying) "Ⅱ" else "▶"
-                if (!packageName.isNullOrBlank()) activeMediaPackage = packageName
+                if (!packageName.isNullOrBlank()) {
+                    activeMediaPackage = packageName
+                    showMediaControls(packageName)
+                }
                 refreshMediaControls()
             } else {
                 showMediaControls(packageName)
@@ -580,7 +583,16 @@ class MonitorService : Service() {
             textSize = 10f
             setTextColor(Color.rgb(155, 165, 180))
             setPadding(0, dp(4), 0, 0)
-            maxLines = 1
+            maxLines = 2
+            isClickable = true
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MonitorService, "Không mở được cài đặt quyền thông báo", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
         media.addView(mediaStatus)
         root.addView(media, LinearLayout.LayoutParams(-1, -2))
@@ -828,7 +840,8 @@ class MonitorService : Service() {
 
     private fun showMediaControls(packageName: String?) {
         activeMediaPackage = packageName
-        val supported = packageName != null && packageName in MEDIA_PACKAGES
+        val supported = packageName != null &&
+            (packageName in MEDIA_PACKAGES || MediaSessionBridge.activeController?.packageName == packageName)
         mediaControls?.visibility = if (supported) View.VISIBLE else View.GONE
         if (supported) refreshMediaControls()
     }
