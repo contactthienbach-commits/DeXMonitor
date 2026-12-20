@@ -147,6 +147,12 @@ class MainActivity : Activity() {
                     .show()
             }
         })
+        root.addView(Button(this).apply {
+            text = "10. Bộ chỉnh âm thanh / tự động cho YouTube"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SoundProfileActivity::class.java))
+            }
+        })
         val diagTitle = TextView(this).apply {
             text = "Chẩn đoán hiển thị (chụp ảnh phần này gửi lại nếu thanh không hiện trên màn hình DeX):"
             textSize = 13f
