@@ -56,6 +56,8 @@ class MonitorService : Service() {
     private var mediaTitle: TextView? = null
     private var mediaArtist: TextView? = null
     private var mediaPlayButton: TextView? = null
+    private var mediaPreviousButton: TextView? = null
+    private var mediaNextButton: TextView? = null
     private var mediaProgress: SeekBar? = null
     private var mediaTime: TextView? = null
     private var mediaDurationMs = 0L
@@ -123,6 +125,9 @@ class MonitorService : Service() {
                 if (!packageName.isNullOrBlank()) {
                     activeMediaPackage = packageName
                     showMediaControls(packageName)
+                } else {
+                    activeMediaPackage = null
+                    showMediaControls(null)
                 }
                 refreshMediaControls()
             } else {
@@ -147,7 +152,7 @@ class MonitorService : Service() {
             }
             updateMediaProgress(MediaSessionBridge.currentPosition())
             val approx = if (s.cpuEstimated) "~" else ""
-            cpuValue.text = s.cpuPercent?.let { "$approx$it%" } ?: "N/A"
+            cpuValue.text = s.cpuPercent?.let { if (s.cpuIsAppUsage) "APP $it%" else "$approx$it%" } ?: "—"
             ramValue.text = String.format(Locale.US, "%.1f / %.1f GB", s.ramUsedMb / 1024.0, s.ramTotalMb / 1024.0)
             tempValue.text = s.socTempC?.let { "${StatsReader.fmt(it)}°C" }
                 ?: s.batteryTempC?.let { "${StatsReader.fmt(it)}°C" } ?: "N/A"
@@ -168,7 +173,7 @@ class MonitorService : Service() {
                 "SoC temp  $soc   Battery temp  $batt   Thermal  ${s.thermal}\n" +
                 "Battery current  $current   Power  $power\n" +
                 "GPU  ${s.gpu}   Clock  $gpuFreq   Load  $gpuLoad\n" +
-                (if (s.cpuEstimated) "CPU % is estimated from clock speed (marked ~).\n" else "") +
+                (if (s.cpuIsAppUsage) "CPU shown is DeX Monitor app usage only; system CPU counters are blocked.\n" else if (s.cpuEstimated) "CPU % is estimated from clock speed (marked ~).\n" else "") +
                 "Network figures are device-wide; GPU/SoC values depend on kernel access."
             val now = System.currentTimeMillis()
             if (expanded && now - lastUsageRefresh >= 15_000L) {
@@ -381,18 +386,46 @@ class MonitorService : Service() {
 
     private fun buildPanel(ctx: Context): LinearLayout {
         val opacity = prefs.getInt("opacity", 94).coerceIn(55, 100)
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
-            setColor(Color.argb(opacity * 255 / 100, 18, 22, 30))
-            setStroke(dp(1), Color.argb(110, 120, 135, 160))
+        val bg = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.argb(opacity * 255 / 100, 25, 35, 52),
+                Color.argb(opacity * 255 / 100, 13, 20, 33)
+            )
+        ).apply {
+            cornerRadius = dp(24).toFloat()
+            setStroke(dp(1), Color.argb(150, 86, 116, 151))
         }
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             background = bg
-            elevation = dp(8).toFloat()
+            elevation = dp(14).toFloat()
         }
+
+        val brandRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(10))
+        }
+        val brand = TextView(ctx).apply {
+            text = "DEX MONITOR"
+            textSize = 11f
+            letterSpacing = 0.12f
+            setTextColor(Color.rgb(231, 241, 252))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        brandRow.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val live = TextView(ctx).apply {
+            text = "●  SYSTEM LIVE"
+            textSize = 9f
+            letterSpacing = 0.06f
+            setTextColor(Color.rgb(115, 225, 204))
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = pill(Color.argb(48, 75, 220, 190), Color.argb(100, 75, 220, 190))
+        }
+        brandRow.addView(live)
+        root.addView(brandRow, LinearLayout.LayoutParams(-1, -2))
 
         val metrics = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -405,17 +438,20 @@ class MonitorService : Service() {
         root.addView(metrics, LinearLayout.LayoutParams(-1, dp(40)))
 
         networkValue = TextView(ctx).apply {
-            text = "↓ N/A Mbps     ↑ N/A Mbps"
+            text = "↓  N/A Mbps      ↑  N/A Mbps"
             textSize = 11f
             setTextColor(Color.rgb(220, 225, 235))
-            setPadding(0, dp(4), 0, 0)
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+            background = pill(Color.argb(55, 102, 151, 201), Color.argb(70, 110, 155, 205))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
-        root.addView(networkValue, LinearLayout.LayoutParams(-1, -2))
+        root.addView(networkValue, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         val media = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(9), 0, dp(3))
+            setPadding(dp(11), dp(10), dp(11), dp(8))
+            background = pill(Color.argb(38, 78, 111, 151), Color.argb(85, 102, 145, 190))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) }
             visibility = View.GONE
         }
         val mediaHeader = LinearLayout(ctx).apply {
@@ -469,20 +505,26 @@ class MonitorService : Service() {
         trackInfo.addView(mediaTitle)
         trackInfo.addView(mediaArtist)
         trackRow.addView(trackInfo, LinearLayout.LayoutParams(0, -2, 1f))
-        fun transportButton(label: String, action: () -> Unit): TextView =
+        fun transportButton(label: String, action: () -> Boolean): TextView =
             TextView(ctx).apply {
                 text = label
                 textSize = 17f
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                setPadding(dp(9), dp(5), dp(9), dp(5))
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                background = pill(Color.argb(65, 96, 137, 184), Color.argb(105, 124, 169, 216))
                 isClickable = true
-                setOnClickListener { action() }
+                isFocusable = true
+                setOnClickListener {
+                    if (!action()) Toast.makeText(this@MonitorService, "Ứng dụng phát nhạc không hỗ trợ thao tác này.", Toast.LENGTH_SHORT).show()
+                }
             }
-        trackRow.addView(transportButton("|◀") { MediaSessionBridge.previous() })
+        mediaPreviousButton = transportButton("|◀") { MediaSessionBridge.previous() }
+        trackRow.addView(mediaPreviousButton)
         mediaPlayButton = transportButton("▶") { MediaSessionBridge.playPause() }
         trackRow.addView(mediaPlayButton)
-        trackRow.addView(transportButton("▶|") { MediaSessionBridge.next() })
+        mediaNextButton = transportButton("▶|") { MediaSessionBridge.next() }
+        trackRow.addView(mediaNextButton)
         media.addView(trackRow, LinearLayout.LayoutParams(-1, -2))
 
         val timelineRow = LinearLayout(ctx).apply {
@@ -500,7 +542,9 @@ class MonitorService : Service() {
                 override fun onStopTrackingTouch(bar: SeekBar?) {
                     userSeeking = false
                     if (mediaDurationMs > 0L) {
-                        MediaSessionBridge.seekTo(mediaDurationMs * (bar?.progress ?: 0) / 1000L)
+                        if (!MediaSessionBridge.seekTo(mediaDurationMs * (bar?.progress ?: 0) / 1000L)) {
+                            Toast.makeText(this@MonitorService, "Trình phát không hỗ trợ tua.", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             })
@@ -647,8 +691,9 @@ class MonitorService : Service() {
         eqPanel = equalizerPanel
 
         mediaStatus = TextView(ctx).apply {
-            textSize = 10f
-            setTextColor(Color.rgb(155, 165, 180))
+            textSize = 9f
+            letterSpacing = 0.06f
+            setTextColor(Color.rgb(166, 184, 204))
             setPadding(0, dp(4), 0, 0)
             maxLines = 2
             isClickable = true
@@ -697,10 +742,18 @@ class MonitorService : Service() {
         return root
     }
 
+    private fun pill(fill: Int, stroke: Int): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = dp(15).toFloat()
+        setColor(fill)
+        setStroke(dp(1), stroke)
+    }
+
     private fun addMetric(ctx: Context, parent: LinearLayout, label: String, initial: String, valueColor: Int): TextView {
         val cell = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(5), dp(5), dp(5))
+            background = pill(Color.argb(54, 85, 122, 166), Color.argb(90, 105, 151, 202))
         }
         val labelView = TextView(ctx).apply {
             text = label
@@ -717,7 +770,9 @@ class MonitorService : Service() {
         }
         cell.addView(labelView)
         cell.addView(valueView)
-        parent.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
+        parent.addView(cell, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+            if (parent.childCount > 0) leftMargin = dp(6)
+        })
         return valueView
     }
 
@@ -731,6 +786,9 @@ class MonitorService : Service() {
         mediaAppLabel = null
         mediaAutoLabel = null
         mediaStatus = null
+        mediaPreviousButton = null
+        mediaNextButton = null
+        mediaPlayButton = null
         params = null
         wm = null
     }
@@ -932,6 +990,7 @@ class MonitorService : Service() {
             else -> "TRÌNH PHÁT NHẠC"
         }
         mediaAppLabel?.text = "♫  $appName"
+        mediaStatus?.let { it.setTextColor(if (MediaSessionBridge.activeController != null) Color.rgb(116, 222, 200) else Color.rgb(255, 192, 112)) }
         val selected = SoundProfileController.selected(this)
         val labels = mapOf(
             SoundProfileController.STANDARD to "Standard",
@@ -958,11 +1017,21 @@ class MonitorService : Service() {
         }
         val auto = SoundProfileController.isAutoEnabled(this)
         mediaAutoLabel?.text = if (auto) "TỰ ĐỘNG: BẬT" else "TỰ ĐỘNG: TẮT"
-        mediaStatus?.text = if (MediaSessionBridge.activeController == null) {
-            "Bật quyền Truy cập thông báo để dùng Play/Pause và đọc tên bài hát."
-        } else SoundProfileController.lastStatus
-        mediaPlayButton?.isEnabled = MediaSessionBridge.activeController != null
-        mediaPlayButton?.alpha = if (MediaSessionBridge.activeController != null) 1f else 0.45f
+        val hasSession = MediaSessionBridge.activeController != null
+        mediaPlayButton?.isEnabled = MediaSessionBridge.canPlayPause()
+        mediaPreviousButton?.isEnabled = MediaSessionBridge.canSkipPrevious()
+        mediaNextButton?.isEnabled = MediaSessionBridge.canSkipNext()
+        mediaPlayButton?.alpha = if (MediaSessionBridge.canPlayPause()) 1f else 0.35f
+        mediaPreviousButton?.alpha = if (MediaSessionBridge.canSkipPrevious()) 1f else 0.35f
+        mediaNextButton?.alpha = if (MediaSessionBridge.canSkipNext()) 1f else 0.35f
+        mediaProgress?.isEnabled = hasSession && MediaSessionBridge.canSeek()
+        val listenerAccess = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+            .orEmpty().contains(packageName)
+        mediaStatus?.text = when {
+            !listenerAccess -> "CẦN CẤP QUYỀN · Chạm để bật Truy cập thông báo."
+            !hasSession -> "Đang chờ YouTube hoặc ứng dụng nhạc mở MediaSession."
+            else -> "ĐÃ KẾT NỐI · Play ${if (MediaSessionBridge.canPlayPause()) "✓" else "—"}  |  Lùi ${if (MediaSessionBridge.canSkipPrevious()) "✓" else "—"}  |  Tiếp ${if (MediaSessionBridge.canSkipNext()) "✓" else "—"}  |  Tua ${if (MediaSessionBridge.canSeek()) "✓" else "—"}"
+        }
     }
 
     private fun loadEqSliders() {
@@ -980,7 +1049,7 @@ class MonitorService : Service() {
             mediaTime?.text = "0:00 / --:--"
             return
         }
-        mediaProgress?.isEnabled = MediaSessionBridge.activeController != null
+        mediaProgress?.isEnabled = MediaSessionBridge.activeController != null && MediaSessionBridge.canSeek()
         if (!userSeeking) mediaProgress?.progress = (positionMs.coerceIn(0L, duration) * 1000L / duration).toInt()
         fun time(ms: Long): String {
             val total = (ms / 1000L).toInt()
