@@ -55,6 +55,17 @@ class SoundProfileActivity : Activity() {
         }
         root.addView(status)
         root.addView(TextView(this).apply {
+            text = "Tắt hiệu ứng âm thanh"
+            textSize = 14f
+            setTextColor(0xFFFFB0A0.toInt())
+            setPadding(16, 14, 16, 14)
+            setBackgroundColor(0xFF3A252B.toInt())
+            setOnClickListener {
+                SoundProfileController.disable()
+                updateStatus()
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
+        root.addView(TextView(this).apply {
             text = "Lưu ý: Android hạn chế ứng dụng bên ngoài chỉnh âm thanh của YouTube. DeX Monitor thử dùng EQ đầu ra toàn hệ thống (session 0, API Android đã đánh dấu deprecated). Một số máy Samsung có thể từ chối hoặc không hỗ trợ. Surround là giả lập, không biến loa stereo thành hệ thống loa thật."
             textSize = 11f
             setTextColor(0xFF9AA8BC.toInt())
