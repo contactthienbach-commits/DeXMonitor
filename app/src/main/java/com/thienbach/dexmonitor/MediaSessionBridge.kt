@@ -132,9 +132,15 @@ class MediaSessionBridge : NotificationListenerService() {
             private set
 
         private fun actions(): Long = activeController?.playbackState?.actions ?: 0L
-        fun canPlayPause(): Boolean = (actions() and (
-            PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE
-        )) != 0L
+        fun canPlayPause(): Boolean {
+            val state = activeController?.playbackState ?: return false
+            val available = state.actions
+            return if (state.state == PlaybackState.STATE_PLAYING) {
+                (available and (PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)) != 0L
+            } else {
+                (available and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE)) != 0L
+            }
+        }
         fun canSkipPrevious(): Boolean = (actions() and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
         fun canSkipNext(): Boolean = (actions() and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
         fun canSeek(): Boolean = (actions() and PlaybackState.ACTION_SEEK_TO) != 0L
