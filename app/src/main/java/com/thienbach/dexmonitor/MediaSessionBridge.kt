@@ -104,21 +104,29 @@ class MediaSessionBridge : NotificationListenerService() {
         val controller = activeController
         val metadata = controller?.metadata
         val state = controller?.playbackState
-        sendBroadcast(Intent(MonitorService.ACTION_MEDIA_SESSION_CHANGED).apply {
+        sendBroadcast(Intent(ACTION_MEDIA_SESSION_CHANGED).apply {
             setPackage(packageName)
-            putExtra(MonitorService.EXTRA_MEDIA_TITLE, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "")
-            putExtra(MonitorService.EXTRA_MEDIA_ARTIST,
+            putExtra(EXTRA_MEDIA_TITLE, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "")
+            putExtra(EXTRA_MEDIA_ARTIST,
                 metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
                     ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "")
-            putExtra(MonitorService.EXTRA_MEDIA_PLAYING, state?.state == PlaybackState.STATE_PLAYING)
-            putExtra(MonitorService.EXTRA_MEDIA_PACKAGE, controller?.packageName ?: "")
-            putExtra(MonitorService.EXTRA_MEDIA_DURATION, metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
-            putExtra(MonitorService.EXTRA_MEDIA_POSITION, currentPosition())
-            putExtra(MonitorService.EXTRA_MEDIA_ACTIONS, state?.actions ?: 0L)
+            putExtra(EXTRA_MEDIA_PLAYING, state?.state == PlaybackState.STATE_PLAYING)
+            putExtra(EXTRA_MEDIA_PACKAGE, controller?.packageName ?: "")
+            putExtra(EXTRA_MEDIA_DURATION, metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+            putExtra(EXTRA_MEDIA_POSITION, currentPosition())
+            putExtra(EXTRA_MEDIA_ACTIONS, state?.actions ?: 0L)
         })
     }
 
     companion object {
+        const val ACTION_MEDIA_SESSION_CHANGED = "com.thienbach.dexmonitor.MEDIA_SESSION_CHANGED"
+        const val EXTRA_MEDIA_TITLE = "media_title"
+        const val EXTRA_MEDIA_ARTIST = "media_artist"
+        const val EXTRA_MEDIA_PLAYING = "media_playing"
+        const val EXTRA_MEDIA_PACKAGE = "media_package"
+        const val EXTRA_MEDIA_DURATION = "media_duration"
+        const val EXTRA_MEDIA_POSITION = "media_position"
+        const val EXTRA_MEDIA_ACTIONS = "media_actions"
         @Volatile
         var activeController: MediaController? = null
             private set
