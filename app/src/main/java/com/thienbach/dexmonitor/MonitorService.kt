@@ -511,6 +511,11 @@ class MonitorService : Service() {
         handler.postDelayed(displayStateCheck, 500L)
     }
 
+    private fun scheduleDisplayRetry() {
+        handler.removeCallbacks(displayStateCheck)
+        handler.postDelayed(displayStateCheck, 5_000L)
+    }
+
     private val displayStateCheck = Runnable {
         val target = pickTargetDisplay()
         if (target == null) {
@@ -525,8 +530,7 @@ class MonitorService : Service() {
                 } else {
                     // Display enumeration can settle shortly after DeX connects.
                     // Retry a failed attach instead of waiting for another display event.
-                    handler.removeCallbacks(displayStateCheck)
-                    handler.postDelayed(displayStateCheck, 5_000L)
+                    scheduleDisplayRetry()
                 }
             }
         }
