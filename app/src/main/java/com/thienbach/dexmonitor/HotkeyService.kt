@@ -10,7 +10,12 @@ import android.view.accessibility.AccessibilityEvent
  * It does not read screen content and does not store or send any key.
  */
 class HotkeyService : AccessibilityService() {
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val packageName = event?.packageName?.toString()
+        if (packageName != null) {
+            SoundProfileController.onForegroundPackage(this, packageName)
+        }
+    }
 
     override fun onInterrupt() {}
 
