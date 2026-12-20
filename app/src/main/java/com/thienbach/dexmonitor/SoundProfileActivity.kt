@@ -2,121 +2,196 @@ package com.thienbach.dexmonitor
 
 import android.app.Activity
 import android.os.Bundle
-import android.provider.Settings
-import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 
 class SoundProfileActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var autoSwitch: Switch
-    private lateinit var profileButtons: LinearLayout
+    private lateinit var presetGrid: LinearLayout
+    private lateinit var eqPanel: LinearLayout
+    private val sliders = mutableListOf<SeekBar>()
+
+    private val bg = Color.rgb(7, 15, 27)
+    private val cardColor = Color.rgb(22, 37, 57)
+    private val stroke = Color.rgb(48, 72, 98)
+    private val textColor = Color.rgb(239, 246, 253)
+    private val muted = Color.rgb(154, 176, 198)
+    private val cyan = Color.rgb(75, 197, 255)
+    private val teal = Color.rgb(92, 226, 185)
+    private val purple = Color.rgb(183, 154, 255)
+
+    private fun rounded(fill: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = 22f
+        setStroke(1, stroke)
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(18, 16, 18, 16)
+        background = rounded(cardColor)
+    }
+
+    private fun label(value: String, size: Float = 13f, color: Int = textColor): TextView =
+        TextView(this).apply { text = value; textSize = size; setTextColor(color) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        title = "Âm thanh"
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(24, 24, 24, 24)
+            setPadding(20, 22, 20, 24)
+            setBackgroundColor(bg)
         }
-        root.addView(TextView(this).apply {
-            text = "BỘ CHỈNH ÂM THANH"
-            textSize = 20f
-            setTextColor(0xFFEAF0FA.toInt())
+        root.addView(label("SOUND STUDIO", 21f).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
-        root.addView(TextView(this).apply {
-            text = "Chọn chất âm để áp dụng cho đầu ra âm thanh của thiết bị."
-            textSize = 13f
-            setTextColor(0xFF9AA8BC.toInt())
-            setPadding(0, 8, 0, 16)
+        root.addView(label("Chọn chất âm hoặc tự tinh chỉnh EQ theo tai nghe / loa đang dùng.", 12f, muted).apply {
+            setPadding(0, 5, 0, 18)
         })
+
+        val autoCard = card()
+        autoCard.addView(label("TỰ ĐỘNG CHO YOUTUBE", 10f, teal))
         autoSwitch = Switch(this).apply {
-            text = "Tự động áp dụng khi mở YouTube"
+            text = "Tự áp dụng khi YouTube phát nhạc / video"
+            setTextColor(textColor)
             isChecked = SoundProfileController.isAutoEnabled(this@SoundProfileActivity)
             setOnCheckedChangeListener { _, checked ->
                 SoundProfileController.setAutoEnabled(this@SoundProfileActivity, checked)
+                SoundProfileController.onForegroundPackage(this@SoundProfileActivity, MediaSessionBridge.activeController?.packageName)
                 updateStatus()
             }
         }
-        root.addView(autoSwitch)
-        root.addView(TextView(this).apply {
-            text = "Để tự động nhận biết YouTube, bật dịch vụ Trợ năng DeX Monitor – Phím tắt. Usage Access hỗ trợ kiểm tra YouTube nếu bật tự động khi YouTube đã mở sẵn."
-            textSize = 11f
-            setTextColor(0xFF9AA8BC.toInt())
-            setPadding(0, 8, 0, 8)
+        autoCard.addView(autoSwitch)
+        autoCard.addView(label("Nhận biết YouTube qua MediaSession, không cần bật Trợ năng hay phím tắt.", 11f, muted).apply {
+            setPadding(0, 6, 0, 0)
         })
-        root.addView(android.widget.Button(this).apply {
-            text = "Mở cài đặt Trợ năng"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
-        root.addView(android.widget.Button(this).apply {
-            text = "Mở cài đặt Usage Access"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
-        root.addView(TextView(this).apply {
-            text = "CHẾ ĐỘ ÂM THANH"
-            textSize = 11f
-            setTextColor(0xFF9AA8BC.toInt())
-            setPadding(0, 22, 0, 8)
+        root.addView(autoCard)
+
+        val presets = card()
+        presets.addView(label("CHẤT ÂM", 10f, cyan))
+        presets.addView(label("Chạm một lần để áp dụng cấu hình.", 11f, muted).apply { setPadding(0, 4, 0, 10) })
+        presetGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        presets.addView(presetGrid)
+        root.addView(presets, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
+
+        val eq = card()
+        eq.addView(label("EQUALIZER 5 DẢI", 10f, purple))
+        eq.addView(label("Kéo thanh để chỉnh. Thay đổi được lưu và áp dụng khi thả tay.", 11f, muted).apply {
+            setPadding(0, 4, 0, 10)
         })
-        profileButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(profileButtons)
-        status = TextView(this).apply {
-            textSize = 12f
-            setTextColor(0xFF9FD8B5.toInt())
-            setPadding(0, 18, 0, 0)
-        }
+        eqPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        eq.addView(eqPanel)
+        root.addView(eq, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
+
+        status = label("", 12f, teal).apply { setPadding(2, 16, 2, 0) }
         root.addView(status)
+        root.addView(label("GHI CHÚ", 10f, muted).apply { setPadding(2, 18, 2, 4) })
+        root.addView(label("EQ toàn hệ thống phụ thuộc Android và firmware Samsung. Nếu thiết bị từ chối xử lý âm thanh, cấu hình vẫn được lưu nhưng hiệu ứng có thể không áp dụng. Âm thanh vòm là giả lập hiệu ứng stereo.", 11f, muted))
         root.addView(TextView(this).apply {
-            text = "Tắt hiệu ứng âm thanh"
-            textSize = 14f
-            setTextColor(0xFFFFB0A0.toInt())
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(0xFF3A252B.toInt())
-            setOnClickListener {
-                SoundProfileController.disable()
-                updateStatus()
-            }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
-        root.addView(TextView(this).apply {
-            text = "Lưu ý: Android hạn chế ứng dụng bên ngoài chỉnh âm thanh của YouTube. DeX Monitor thử dùng EQ đầu ra toàn hệ thống (session 0, API Android đã đánh dấu deprecated). Một số máy Samsung có thể từ chối hoặc không hỗ trợ. Surround là giả lập, không biến loa stereo thành hệ thống loa thật."
+            text = "TẮT HIỆU ỨNG ÂM THANH"
             textSize = 11f
-            setTextColor(0xFF9AA8BC.toInt())
-            setPadding(0, 20, 0, 0)
-        })
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255, 150, 160))
+            setPadding(14, 14, 14, 14)
+            background = rounded(Color.rgb(55, 35, 47))
+            isClickable = true
+            setOnClickListener { SoundProfileController.disable(); updateStatus() }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
+
         setContentView(ScrollView(this).apply { addView(root) })
-        rebuildButtons()
+        buildPresets()
+        buildEqualizer()
         updateStatus()
     }
 
-    private fun rebuildButtons() {
-        profileButtons.removeAllViews()
-        val selected = SoundProfileController.selected(this)
-        SoundProfileController.profileNames.forEach { (key, label) ->
-            val button = TextView(this).apply {
-                text = (if (key == selected) "✓  " else "") + label
-                textSize = 15f
-                setTextColor(0xFFEAF0FA.toInt())
-                setPadding(16, 14, 16, 14)
-                setBackgroundColor(if (key == selected) 0xFF263D59.toInt() else 0xFF172235.toInt())
-                setOnClickListener {
-                    SoundProfileController.select(this@SoundProfileActivity, key)
-                    rebuildButtons()
-                    updateStatus()
+    private fun buildPresets() {
+        presetGrid.removeAllViews()
+        val items = listOf(
+            SoundProfileController.STANDARD to "Standard",
+            SoundProfileController.SURROUND to "Vòm",
+            SoundProfileController.GAME to "Game",
+            SoundProfileController.CINEMA to "Cinema",
+            SoundProfileController.BALLAD to "Ballad",
+            SoundProfileController.CUSTOM to "Tùy chỉnh"
+        )
+        items.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { index, item ->
+                val active = SoundProfileController.selected(this) == item.first
+                val button = TextView(this).apply {
+                    text = (if (active) "✓  " else "") + item.second
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (active) textColor else muted)
+                    setPadding(8, 13, 8, 13)
+                    background = rounded(if (active) Color.rgb(34, 76, 108) else Color.rgb(28, 45, 65))
+                    isClickable = true
+                    setOnClickListener {
+                        if (item.first == SoundProfileController.CUSTOM) {
+                            val levels = IntArray(5) { i -> sliders.getOrNull(i)?.progress?.minus(15) ?: 0 }
+                            SoundProfileController.applyCustom(this@SoundProfileActivity, levels)
+                        } else {
+                            SoundProfileController.select(this@SoundProfileActivity, item.first)
+                        }
+                        buildPresets()
+                        updateStatus()
+                    }
                 }
+                row.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index == 0) rightMargin = 8
+                })
             }
-            profileButtons.addView(button, LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = 8
-            })
+            presetGrid.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
         }
     }
 
-    private fun updateStatus() {
-        status.text = SoundProfileController.lastStatus
+    private fun buildEqualizer() {
+        eqPanel.removeAllViews()
+        sliders.clear()
+        val names = listOf("Bass · 60 Hz", "Low Mid · 230 Hz", "Mid · 910 Hz", "High Mid · 3.6 kHz", "Treble · 14 kHz")
+        val values = SoundProfileController.customLevels(this)
+        names.forEachIndexed { index, name ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(label(name, 12f), LinearLayout.LayoutParams(0, -2, 1f))
+            val value = label("\${values[index]} dB", 11f, cyan)
+            row.addView(value)
+            eqPanel.addView(row)
+            val slider = SeekBar(this).apply {
+                max = 30
+                progress = values[index] + 15
+                progressTintList = android.content.res.ColorStateList.valueOf(cyan)
+                thumbTintList = android.content.res.ColorStateList.valueOf(textColor)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        value.text = "\${progress - 15} dB"
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        val levels = IntArray(5) { i -> sliders.getOrNull(i)?.progress?.minus(15) ?: 0 }
+                        SoundProfileController.applyCustom(this@SoundProfileActivity, levels)
+                        buildPresets()
+                        updateStatus()
+                    }
+                })
+            }
+            sliders.add(slider)
+            eqPanel.addView(slider, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
+        }
     }
+
+    private fun updateStatus() { status.text = SoundProfileController.lastStatus }
 
     override fun onResume() {
         super.onResume()
