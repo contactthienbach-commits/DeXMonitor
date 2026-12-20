@@ -22,8 +22,7 @@ class MainActivity : Activity() {
 
     private fun startMonitorService() {
         if (!Settings.canDrawOverlays(this)) return
-        stopService(Intent(this, MonitorService::class.java))
-        val intent = Intent(this, MonitorService::class.java)
+        val intent = Intent(this, MonitorService::class.java).setAction(MonitorService.ACTION_REFRESH)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
         else startService(intent)
     }
