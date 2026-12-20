@@ -1,0 +1,110 @@
+package com.thienbach.dexmonitor
+
+import android.content.ComponentName
+import android.content.Intent
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.PlaybackState
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+/**
+ * Reads Android's active media sessions. It never reads notification text or content;
+ * only the media session metadata and transport controls exposed by the player.
+ */
+class MediaSessionBridge : NotificationListenerService() {
+    private var callback: MediaController.Callback? = null
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        refreshSessions()
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        activeController = null
+        broadcastState()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        refreshSessions()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        refreshSessions()
+    }
+
+    override fun onActiveSessionsChanged(controllers: MutableList<MediaController>?) {
+        chooseController(controllers.orEmpty())
+    }
+
+    private fun refreshSessions() {
+        try {
+            val sessions = getSystemService(android.media.session.MediaSessionManager::class.java)
+                .getActiveSessions(ComponentName(this, MediaSessionBridge::class.java))
+            chooseController(sessions)
+        } catch (_: SecurityException) {
+            activeController = null
+            broadcastState()
+        } catch (_: Exception) {
+            activeController = null
+            broadcastState()
+        }
+    }
+
+    private fun chooseController(controllers: List<MediaController>) {
+        val selected = controllers.firstOrNull {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.firstOrNull()
+        activeController = selected
+        callback?.let { old -> try { activeController?.unregisterCallback(old) } catch (_: Exception) { } }
+        callback = selected?.let {
+            object : MediaController.Callback() {
+                override fun onMetadataChanged(metadata: MediaMetadata?) = broadcastState()
+                override fun onPlaybackStateChanged(state: PlaybackState?) = broadcastState()
+                override fun onSessionDestroyed() {
+                    activeController = null
+                    broadcastState()
+                    refreshSessions()
+                }
+            }.also { cb -> try { it.registerCallback(cb) } catch (_: Exception) { } }
+        }
+        broadcastState()
+    }
+
+    private fun broadcastState() {
+        val controller = activeController
+        val metadata = controller?.metadata
+        val state = controller?.playbackState?.state ?: PlaybackState.STATE_NONE
+        sendBroadcast(Intent(MonitorService.ACTION_MEDIA_SESSION_CHANGED).apply {
+            setPackage(packageName)
+            putExtra(MonitorService.EXTRA_MEDIA_TITLE, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "")
+            putExtra(MonitorService.EXTRA_MEDIA_ARTIST, metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "")
+            putExtra(MonitorService.EXTRA_MEDIA_PLAYING, state == PlaybackState.STATE_PLAYING)
+            putExtra(MonitorService.EXTRA_MEDIA_PACKAGE, controller?.packageName ?: "")
+        })
+    }
+
+    companion object {
+        @Volatile
+        var activeController: MediaController? = null
+            private set
+
+        fun previous() {
+            try { activeController?.transportControls?.skipToPrevious() } catch (_: Exception) { }
+        }
+
+        fun playPause() {
+            val c = activeController ?: return
+            try {
+                if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+                else c.transportControls.play()
+            } catch (_: Exception) { }
+        }
+
+        fun next() {
+            try { activeController?.transportControls?.skipToNext() } catch (_: Exception) { }
+        }
+    }
+}
