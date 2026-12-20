@@ -96,6 +96,7 @@ class MediaSessionBridge : NotificationListenerService() {
             }
         }
         activeController = selected
+        SoundProfileController.onForegroundPackage(this, selected?.packageName)
         broadcastState()
     }
 
@@ -147,7 +148,7 @@ class MediaSessionBridge : NotificationListenerService() {
                     else return false
                 } else {
                     if ((available and PlaybackState.ACTION_PLAY) != 0L) c.transportControls.play()
-                    else if (available and PlaybackState.ACTION_PLAY_PAUSE != 0L) c.transportControls.play()
+                    else if ((available and PlaybackState.ACTION_PLAY_PAUSE) != 0L) c.transportControls.play()
                     else return false
                 }
                 true
