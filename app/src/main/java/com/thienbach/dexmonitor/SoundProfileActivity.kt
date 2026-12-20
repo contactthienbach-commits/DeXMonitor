@@ -165,7 +165,7 @@ class SoundProfileActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             row.addView(label(name, 12f), LinearLayout.LayoutParams(0, -2, 1f))
-            val value = label("\${values[index]} dB", 11f, cyan)
+            val value = label("${values[index]} dB", 11f, cyan)
             row.addView(value)
             eqPanel.addView(row)
             val slider = SeekBar(this).apply {
@@ -175,7 +175,7 @@ class SoundProfileActivity : Activity() {
                 thumbTintList = android.content.res.ColorStateList.valueOf(textColor)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        value.text = "\${progress - 15} dB"
+                        value.text = "${progress - 15} dB"
                     }
                     override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                     override fun onStopTrackingTouch(seekBar: SeekBar?) {
