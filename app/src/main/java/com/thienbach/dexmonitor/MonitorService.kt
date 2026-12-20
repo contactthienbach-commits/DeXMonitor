@@ -735,7 +735,18 @@ class MonitorService : Service() {
         root.addView(details)
         detailRow = details
         val existingController = MediaSessionBridge.activeController
-        if (existingController != null) showMediaControls(existingController.packageName)
+        if (existingController != null) {
+            val metadata = existingController.metadata
+            mediaTitle?.text = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+                .orEmpty().ifBlank { "Đang phát" }
+            mediaArtist?.text = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+                ?: metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+            mediaPlaying = existingController.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
+            mediaPlayButton?.text = if (mediaPlaying) "Ⅱ" else "▶"
+            mediaDurationMs = metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            updateMediaProgress(MediaSessionBridge.currentPosition())
+            showMediaControls(existingController.packageName)
+        }
         refreshMediaControls()
 
         root.setOnTouchListener { _, event -> handleDrag(event) }
