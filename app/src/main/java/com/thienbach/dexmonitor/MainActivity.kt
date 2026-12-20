@@ -115,7 +115,7 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "5. Đặt lại vị trí thanh"
             setOnClickListener {
-                prefs.edit().remove("pos_x").remove("pos_y").apply()
+                prefs.edit().remove("pos_x").remove("pos_y").remove("pos_x_dp").remove("pos_y_dp").apply()
                 if (Settings.canDrawOverlays(this@MainActivity)) startMonitorService()
             }
         })
