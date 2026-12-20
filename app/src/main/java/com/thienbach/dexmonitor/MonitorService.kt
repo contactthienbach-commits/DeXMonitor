@@ -29,6 +29,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.Toast
 import android.widget.TextView
 import java.text.SimpleDateFormat
@@ -52,6 +53,14 @@ class MonitorService : Service() {
     private var mediaAppLabel: TextView? = null
     private var mediaAutoLabel: TextView? = null
     private var mediaStatus: TextView? = null
+    private var mediaTitle: TextView? = null
+    private var mediaArtist: TextView? = null
+    private var mediaPlayButton: TextView? = null
+    private var mediaProfileRow: LinearLayout? = null
+    private var eqPanel: LinearLayout? = null
+    private var eqToggle: TextView? = null
+    private val eqSeekBars = ArrayList<SeekBar>()
+    private var mediaPlaying = false
     private var activeMediaPackage: String? = null
     private var params: WindowManager.LayoutParams? = null
     private var expanded = false
@@ -99,7 +108,16 @@ class MonitorService : Service() {
     private val mediaReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val packageName = intent?.getStringExtra(EXTRA_MEDIA_PACKAGE)
-            showMediaControls(packageName)
+            if (intent?.action == ACTION_MEDIA_SESSION_CHANGED) {
+                mediaTitle?.text = intent.getStringExtra(EXTRA_MEDIA_TITLE).orEmpty().ifBlank { "Chưa có thông tin bài hát" }
+                mediaArtist?.text = intent.getStringExtra(EXTRA_MEDIA_ARTIST).orEmpty()
+                mediaPlaying = intent.getBooleanExtra(EXTRA_MEDIA_PLAYING, false)
+                mediaPlayButton?.text = if (mediaPlaying) "Ⅱ" else "▶"
+                if (!packageName.isNullOrBlank()) activeMediaPackage = packageName
+                refreshMediaControls()
+            } else {
+                showMediaControls(packageName)
+            }
         }
     }
 
@@ -161,7 +179,10 @@ class MonitorService : Service() {
         createNotificationChannel()
         startForeground(41, buildNotification())
         registerDisplayMonitoring()
-        val mediaFilter = IntentFilter(ACTION_MEDIA_APP_CHANGED)
+        val mediaFilter = IntentFilter().apply {
+            addAction(ACTION_MEDIA_APP_CHANGED)
+            addAction(ACTION_MEDIA_SESSION_CHANGED)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(mediaReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -416,6 +437,43 @@ class MonitorService : Service() {
         mediaHeader.addView(mediaAutoLabel)
         media.addView(mediaHeader, LinearLayout.LayoutParams(-1, -2))
 
+        val trackRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, dp(2))
+        }
+        val trackInfo = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        mediaTitle = TextView(ctx).apply {
+            text = "Chưa có thông tin bài hát"
+            textSize = 13f
+            maxLines = 1
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        mediaArtist = TextView(ctx).apply {
+            textSize = 10f
+            maxLines = 1
+            setTextColor(Color.rgb(155, 165, 180))
+        }
+        trackInfo.addView(mediaTitle)
+        trackInfo.addView(mediaArtist)
+        trackRow.addView(trackInfo, LinearLayout.LayoutParams(0, -2, 1f))
+        fun transportButton(label: String, action: () -> Unit): TextView =
+            TextView(ctx).apply {
+                text = label
+                textSize = 17f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(9), dp(5), dp(9), dp(5))
+                isClickable = true
+                setOnClickListener { action() }
+            }
+        trackRow.addView(transportButton("|◀") { MediaSessionBridge.previous() })
+        mediaPlayButton = transportButton("▶") { MediaSessionBridge.playPause() }
+        trackRow.addView(mediaPlayButton)
+        trackRow.addView(transportButton("▶|") { MediaSessionBridge.next() })
+        media.addView(trackRow, LinearLayout.LayoutParams(-1, -2))
+
         val profileRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -423,6 +481,7 @@ class MonitorService : Service() {
         }
         val shortNames = mapOf(
             SoundProfileController.STANDARD to "Standard",
+            SoundProfileController.CUSTOM to "EQ",
             SoundProfileController.SURROUND to "Vòm",
             SoundProfileController.GAME to "Game",
             SoundProfileController.CINEMA to "Cinema",
@@ -452,6 +511,71 @@ class MonitorService : Service() {
             })
         }
         media.addView(profileRow, LinearLayout.LayoutParams(-1, -2))
+        mediaProfileRow = profileRow
+
+        eqToggle = TextView(ctx).apply {
+            text = "♫  MỞ BỘ CHỈNH EQ TÙY CHỈNH  ▾"
+            textSize = 10f
+            setTextColor(Color.rgb(120, 190, 255))
+            setPadding(0, dp(8), 0, dp(4))
+            isClickable = true
+            setOnClickListener {
+                val show = eqPanel?.visibility != View.VISIBLE
+                eqPanel?.visibility = if (show) View.VISIBLE else View.GONE
+                this.text = if (show) "♫  ĐÓNG BỘ CHỈNH EQ  ▴" else "♫  MỞ BỘ CHỈNH EQ TÙY CHỈNH  ▾"
+                if (show) loadEqSliders()
+            }
+        }
+        media.addView(eqToggle)
+
+        val equalizerPanel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(9), dp(6), dp(9), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(Color.rgb(25, 33, 47))
+            }
+        }
+        val eqNames = listOf("Bass · 60 Hz", "Low Mid · 230 Hz", "Mid · 910 Hz", "High Mid · 3.6 kHz", "Treble · 14 kHz")
+        eqSeekBars.clear()
+        eqNames.forEach { label ->
+            val line = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(2), 0, dp(2))
+            }
+            line.addView(TextView(ctx).apply {
+                text = label
+                textSize = 10f
+                setTextColor(Color.rgb(190, 202, 220))
+            })
+            val seek = SeekBar(ctx).apply {
+                max = 30
+                progress = 15
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) { }
+                    override fun onStartTrackingTouch(bar: SeekBar?) { }
+                    override fun onStopTrackingTouch(bar: SeekBar?) {
+                        val levels = eqSeekBars.map { it.progress - 15 }.toIntArray()
+                        val automatic = SoundProfileController.isAutoEnabled(this@MonitorService) &&
+                            activeMediaPackage == SoundProfileController.YOUTUBE_PACKAGE
+                        SoundProfileController.applyCustom(this@MonitorService, levels, automatic)
+                        refreshMediaControls()
+                    }
+                })
+            }
+            eqSeekBars.add(seek)
+            line.addView(seek, LinearLayout.LayoutParams(-1, dp(30)))
+            equalizerPanel.addView(line)
+        }
+        equalizerPanel.addView(TextView(ctx).apply {
+            text = "−15 dB                         0 dB                         +15 dB"
+            textSize = 9f
+            setTextColor(Color.rgb(130, 145, 165))
+        })
+        media.addView(equalizerPanel, LinearLayout.LayoutParams(-1, -2))
+        eqPanel = equalizerPanel
+
         mediaStatus = TextView(ctx).apply {
             textSize = 10f
             setTextColor(Color.rgb(155, 165, 180))
@@ -727,14 +851,21 @@ class MonitorService : Service() {
         }
         mediaAppLabel?.text = "♫  $appName"
         val selected = SoundProfileController.selected(this)
-        val labels = listOf("Standard", "Vòm", "Game", "Cinema", "Ballad")
+        val labels = mapOf(
+            SoundProfileController.STANDARD to "Standard",
+            SoundProfileController.CUSTOM to "EQ",
+            SoundProfileController.SURROUND to "Vòm",
+            SoundProfileController.GAME to "Game",
+            SoundProfileController.CINEMA to "Cinema",
+            SoundProfileController.BALLAD to "Ballad"
+        )
         val keys = SoundProfileController.profileNames.keys.toList()
-        val row = mediaControls?.getChildAt(1) as? LinearLayout
+        val row = mediaProfileRow
         if (row != null) {
             keys.forEachIndexed { index, key ->
                 val chip = row.getChildAt(index) as? TextView ?: return@forEachIndexed
                 val active = key == selected
-                chip.text = (if (active) "✓ " else "") + labels[index]
+                chip.text = (if (active) "✓ " else "") + (labels[key] ?: key)
                 chip.setTextColor(if (active) Color.WHITE else Color.rgb(190, 200, 216))
                 chip.background = GradientDrawable().apply {
                     cornerRadius = dp(8).toFloat()
@@ -745,7 +876,16 @@ class MonitorService : Service() {
         }
         val auto = SoundProfileController.isAutoEnabled(this)
         mediaAutoLabel?.text = if (auto) "TỰ ĐỘNG: BẬT" else "TỰ ĐỘNG: TẮT"
-        mediaStatus?.text = SoundProfileController.lastStatus
+        mediaStatus?.text = if (MediaSessionBridge.activeController == null) {
+            "Bật quyền Truy cập thông báo để dùng Play/Pause và đọc tên bài hát."
+        } else SoundProfileController.lastStatus
+        mediaPlayButton?.isEnabled = MediaSessionBridge.activeController != null
+        mediaPlayButton?.alpha = if (MediaSessionBridge.activeController != null) 1f else 0.45f
+    }
+
+    private fun loadEqSliders() {
+        val levels = SoundProfileController.customLevels(this)
+        eqSeekBars.forEachIndexed { index, seek -> seek.progress = levels.getOrElse(index) { 0 } + 15 }
     }
 
     override fun onDestroy() {
@@ -767,7 +907,11 @@ class MonitorService : Service() {
         const val ACTION_CLEAN = "com.thienbach.dexmonitor.CLEAN"
         const val ACTION_REFRESH = "com.thienbach.dexmonitor.REFRESH"
         const val ACTION_MEDIA_APP_CHANGED = "com.thienbach.dexmonitor.MEDIA_APP_CHANGED"
+        const val ACTION_MEDIA_SESSION_CHANGED = "com.thienbach.dexmonitor.MEDIA_SESSION_CHANGED"
         const val EXTRA_MEDIA_PACKAGE = "media_package"
+        const val EXTRA_MEDIA_TITLE = "media_title"
+        const val EXTRA_MEDIA_ARTIST = "media_artist"
+        const val EXTRA_MEDIA_PLAYING = "media_playing"
         private val MEDIA_PACKAGES = setOf(
             "com.google.android.youtube", "com.spotify.music", "com.sec.android.app.music",
             "com.google.android.apps.youtube.music", "com.vanced.android.youtube",
