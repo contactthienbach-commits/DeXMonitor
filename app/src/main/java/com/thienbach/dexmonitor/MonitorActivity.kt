@@ -2,6 +2,9 @@ package com.thienbach.dexmonitor
 
 import android.app.Activity
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -27,6 +30,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
@@ -97,6 +101,24 @@ class MonitorActivity : Activity() {
     private var lastUsageRefresh = 0L
     private var running = false
 
+    private lateinit var mediaTitle: TextView
+    private lateinit var mediaArtist: TextView
+    private lateinit var mediaStatus: TextView
+    private lateinit var mediaPlayButton: TextView
+    private lateinit var mediaPreviousButton: TextView
+    private lateinit var mediaNextButton: TextView
+    private lateinit var mediaSeek: SeekBar
+    private lateinit var mediaTime: TextView
+    private var mediaDurationMs = 0L
+    private var mediaUserSeeking = false
+    private var mediaReceiverRegistered = false
+
+    private val mediaStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == MonitorService.ACTION_MEDIA_SESSION_CHANGED) renderMediaPlayer()
+        }
+    }
+
     // hover / flyout
     private var hovered: Focus? = null
     private var pinned: Focus? = null
@@ -112,6 +134,7 @@ class MonitorActivity : Activity() {
             if (!running) return
             val s = try { statsReader.read() } catch (_: Exception) { null }
             if (s != null) render(s)
+            renderMediaPlayer()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -126,10 +149,19 @@ class MonitorActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        val filter = IntentFilter(MonitorService.ACTION_MEDIA_SESSION_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(mediaStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(mediaStateReceiver, filter)
+        }
+        mediaReceiverRegistered = true
         running = true
         lastUsageRefresh = 0L
         handler.removeCallbacks(ticker)
         handler.post(ticker)
+        renderMediaPlayer()
     }
 
     override fun onStop() {
@@ -139,6 +171,10 @@ class MonitorActivity : Activity() {
         hovered = null
         hidePopup()
         updateHighlights()
+        if (mediaReceiverRegistered) {
+            try { unregisterReceiver(mediaStateReceiver) } catch (_: Exception) { }
+            mediaReceiverRegistered = false
+        }
         super.onStop()
     }
 
@@ -768,6 +804,186 @@ class MonitorActivity : Activity() {
         return Triple(gauge, caption, col)
     }
 
+    private fun mediaButton(label: String, primary: Boolean = false, action: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = if (primary) 21f else 17f
+            gravity = Gravity.CENTER
+            setTextColor(TEXT)
+            background = roundRect(if (primary) Color.rgb(37, 91, 130) else CARD_HI, 18,
+                if (primary) BLUE else STROKE)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+
+    private fun buildMediaCard(): LinearLayout {
+        val panel = card()
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heading.addView(sectionTitle("NOW PLAYING"), LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(TextView(this).apply {
+            text = "♫  AUDIO"
+            textSize = 9f
+            letterSpacing = 0.08f
+            setTextColor(TEAL)
+        })
+        panel.addView(heading)
+
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        val cover = TextView(this).apply {
+            text = "♫"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(BLUE)
+            background = roundRect(Color.rgb(27, 55, 81), 16, STROKE)
+        }
+        track.addView(cover, LinearLayout.LayoutParams(dp(58), dp(58)))
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mediaTitle = TextView(this).apply {
+            text = "Chưa có bài hát"
+            textSize = 14f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(TEXT)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        mediaArtist = TextView(this).apply {
+            text = "Mở YouTube hoặc ứng dụng nhạc"
+            textSize = 11f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(MUTED)
+            setPadding(0, dp(4), 0, 0)
+        }
+        info.addView(mediaTitle)
+        info.addView(mediaArtist)
+        track.addView(info, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+        panel.addView(track)
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        mediaPreviousButton = mediaButton("Ⅱ◀") { MediaSessionBridge.previous(); renderMediaPlayer() }
+        mediaPlayButton = mediaButton("▶", true) { MediaSessionBridge.playPause(); handler.postDelayed({ renderMediaPlayer() }, 180) }
+        mediaNextButton = mediaButton("▶Ⅱ") { MediaSessionBridge.next(); renderMediaPlayer() }
+        controls.addView(mediaPreviousButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(8) })
+        controls.addView(mediaPlayButton, LinearLayout.LayoutParams(0, dp(46), 1.25f).apply { rightMargin = dp(8) })
+        controls.addView(mediaNextButton, LinearLayout.LayoutParams(0, dp(42), 1f))
+        panel.addView(controls)
+
+        mediaTime = TextView(this).apply {
+            text = "0:00 / --:--"
+            textSize = 10f
+            setTextColor(MUTED)
+        }
+        panel.addView(mediaTime, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        mediaSeek = SeekBar(this).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(BLUE)
+            thumbTintList = android.content.res.ColorStateList.valueOf(TEXT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser && mediaDurationMs > 0) {
+                        val pos = mediaDurationMs * progress / 1000L
+                        mediaTime.text = mediaTimeLabel(pos) + " / " + mediaTimeLabel(mediaDurationMs)
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) { mediaUserSeeking = true }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    mediaUserSeeking = false
+                    if (mediaDurationMs > 0 && MediaSessionBridge.canSeek()) {
+                        MediaSessionBridge.seekTo(mediaDurationMs * (seekBar?.progress ?: 0) / 1000L)
+                    }
+                }
+            })
+        }
+        panel.addView(mediaSeek, LinearLayout.LayoutParams(-1, dp(28)))
+        mediaStatus = TextView(this).apply {
+            textSize = 10f
+            setTextColor(MUTED)
+            setPadding(0, dp(4), 0, 0)
+            isClickable = true
+            setOnClickListener {
+                try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) { }
+            }
+        }
+        panel.addView(mediaStatus)
+        panel.addView(TextView(this).apply {
+            text = "♫  MỞ BỘ CHỈNH ÂM THANH  →"
+            textSize = 10f
+            letterSpacing = 0.05f
+            setTextColor(TEAL)
+            setPadding(0, dp(12), 0, dp(2))
+            isClickable = true
+            setOnClickListener { startActivity(Intent(this@MonitorActivity, SoundProfileActivity::class.java)) }
+        })
+        renderMediaPlayer()
+        return panel
+    }
+
+    private fun mediaTimeLabel(ms: Long): String {
+        val seconds = (ms.coerceAtLeast(0L) / 1000L).toInt()
+        return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private fun renderMediaPlayer() {
+        if (!::mediaTitle.isInitialized) return
+        val controller = MediaSessionBridge.activeController
+        val metadata = controller?.metadata
+        val state = controller?.playbackState
+        val hasSession = controller != null
+        val app = when (controller?.packageName) {
+            "com.google.android.youtube" -> "YouTube"
+            "com.google.android.apps.youtube.music" -> "YouTube Music"
+            "com.spotify.music" -> "Spotify"
+            "com.sec.android.app.music" -> "Samsung Music"
+            "org.videolan.vlc" -> "VLC"
+            null -> null
+            else -> "Trình phát nhạc"
+        }
+        mediaTitle.text = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+            .orEmpty().ifBlank { if (hasSession) app ?: "Đang phát" else "Chưa có phiên phát nhạc" }
+        mediaArtist.text = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+            ?: metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: if (hasSession) app.orEmpty() else "Mở YouTube và phát video để kết nối"
+        val playing = state?.state == android.media.session.PlaybackState.STATE_PLAYING
+        mediaPlayButton.text = if (playing) "Ⅱ" else "▶"
+        val canPlay = MediaSessionBridge.canPlayPause()
+        val canPrevious = MediaSessionBridge.canSkipPrevious()
+        val canNext = MediaSessionBridge.canSkipNext()
+        mediaPlayButton.isEnabled = canPlay
+        mediaPreviousButton.isEnabled = canPrevious
+        mediaNextButton.isEnabled = canNext
+        mediaPlayButton.alpha = if (canPlay) 1f else 0.38f
+        mediaPreviousButton.alpha = if (canPrevious) 1f else 0.38f
+        mediaNextButton.alpha = if (canNext) 1f else 0.38f
+        mediaDurationMs = metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        mediaSeek.isEnabled = hasSession && MediaSessionBridge.canSeek() && mediaDurationMs > 0
+        if (!mediaUserSeeking) {
+            val position = MediaSessionBridge.currentPosition().coerceIn(0L, mediaDurationMs.coerceAtLeast(0L))
+            mediaSeek.progress = if (mediaDurationMs > 0) (position * 1000L / mediaDurationMs).toInt() else 0
+            mediaTime.text = mediaTimeLabel(position) + " / " +
+                if (mediaDurationMs > 0) mediaTimeLabel(mediaDurationMs) else "--:--"
+        }
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty().contains(packageName)
+        mediaStatus.text = when {
+            !enabled -> "CẤP QUYỀN TRUY CẬP THÔNG BÁO · Chạm để kết nối YouTube"
+            !hasSession -> "Đang chờ MediaSession · Phát video trên YouTube"
+            else -> "ĐÃ KẾT NỐI · " + (app ?: "Media") + " · " +
+                (if (playing) "ĐANG PHÁT" else "TẠM DỪNG") +
+                " · " + if (canPlay) "ĐIỀU KHIỂN ĐƯỢC" else "ỨNG DỤNG KHÔNG CẤP LỆNH PHÁT"
+        }
+        mediaStatus.setTextColor(if (hasSession) GREEN else AMBER)
+    }
+
     private fun buildUi(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -868,6 +1084,10 @@ class MonitorActivity : Activity() {
         batCaption = batCol.second
         hero.addView(gaugeRow, LinearLayout.LayoutParams(-1, -2))
         full.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+        // Embedded player for the DeX dashboard.
+        val mediaPanel = buildMediaCard()
+        full.addView(mediaPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         // ---- network ----
         val netCard = card()
