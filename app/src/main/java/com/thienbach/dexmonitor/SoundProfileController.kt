@@ -116,7 +116,9 @@ object SoundProfileController {
     fun onForegroundPackage(context: Context, packageName: String?) {
         if (!isAutoEnabled(context)) return
         if (packageName == YOUTUBE_PACKAGE) {
-            apply(context, selected(context), automatic = true)
+            // Do not recreate AudioEffects for every playback-state/metadata callback.
+            // Apply only on the transition into automatic mode.
+            if (!autoApplied) apply(context, selected(context), automatic = true)
         } else if (autoApplied) {
             disable()
         }
