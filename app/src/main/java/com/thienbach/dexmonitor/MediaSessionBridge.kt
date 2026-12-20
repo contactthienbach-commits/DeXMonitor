@@ -36,7 +36,7 @@ class MediaSessionBridge : NotificationListenerService() {
         refreshSessions()
     }
 
-    override fun onActiveSessionsChanged(controllers: MutableList<MediaController>?) {
+    override fun onActiveSessionsChanged(controllers: List<MediaController>?) {
         chooseController(controllers.orEmpty())
     }
 
