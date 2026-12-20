@@ -84,8 +84,8 @@ object SoundProfileController {
 
     /**
      * Checks the most recent foreground transition when Auto is enabled while
-     * YouTube is already open. This relies on the existing Usage Access grant;
-     * the accessibility service remains the live foreground-change listener.
+     * YouTube is already open. Live app changes are driven by MediaSessionBridge,
+     * so the DeX app no longer needs an Accessibility Service.
      */
     private fun currentForegroundPackage(context: Context): String? {
         return try {
