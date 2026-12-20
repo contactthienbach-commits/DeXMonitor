@@ -1,31 +1,45 @@
-# DeX Monitor 0.9.0
+# DeX Monitor 0.9.3
 
-Floating performance strip for Samsung DeX (Galaxy S20 FE, Android 13). Source only.
+Floating performance strip and desktop-style monitoring window for Samsung DeX.
 
-## Changes in 0.9.0
-- Overlay tries several ways to attach to the DeX display (window context, Presentation, display context, then phone screen) and records which one worked or the exact error.
-- DeX display selection no longer requires state ON; prefers a presentation display.
-- Diagnostics panel in the main screen (button 6 refreshes). Main screen is scrollable.
+## Current features
+- Floating strip prefers an active external DeX display and falls back to the phone display when no external display is available.
+- Retries overlay attachment if Android has detected a display but the display window is not ready yet.
+- Recreates the overlay after display/screen state changes.
+- Drag position is saved in density-independent units so it is more consistent across display density changes.
+- Tap the strip to expand details; the detail panel collapses automatically after 10 seconds.
+- Compact mode samples at a lower frequency than expanded mode.
+- CPU utilization is read from system counters when available; it is not fabricated from CPU clock speed.
+- RAM, battery, network, temperature, CPU/GPU clocks and app usage are shown where Android/kernel access permits. Unsupported values may show N/A.
+- A separate resizable monitoring activity is available for DeX.
+- Optional accessibility keyboard shortcuts and a Quick Settings tile are supported where configured.
 
-## Changes in 0.8.0 (vs 0.7.0)
-- Fixed a malformed `<service>` tag in AndroidManifest.xml that stopped the build.
-- Overlay is now created on the external (DeX) display when one is active, using a display/window context; falls back to the phone screen.
-- Rounded card look, fixed width (640dp max), remembers dragged position.
-- CPU % falls back to an estimate from core clock speed (shown with ~) when /proc/stat is blocked.
-- Fixed literal "\n" in the app-usage list, chart text now scales with density.
-- Android 13 notification permission is requested; "reset position" button added.
+## Build
+GitHub Actions builds a debug APK on pushes to `main`, `master`, and `redesign`.
 
-## Build (no Android Studio needed)
-1. Create a GitHub repo and upload everything in this folder (including `.github/workflows/build.yml`).
-2. Open the Actions tab, run "Build APK" (it also runs on every push).
-3. Download the artifact `DeXMonitor-debug-apk`, unzip, install `app-debug.apk` on the phone.
+1. Open the repository's Actions tab.
+2. Select the latest successful **Build APK** run.
+3. Download the `DeXMonitor-debug-apk` artifact and extract `app-debug.apk`.
+4. Install the APK on the Android device.
 
-## Use
-1. Open DeX Monitor, grant "Appear on top", tap "Bật / áp dụng".
-2. Connect the phone to the hub (DeX). The strip should appear on the DeX screen above the taskbar.
-3. Tap to expand (auto-collapses after 10 s), drag to move. Use button 5 if it ends up off-screen.
+The workflow uses Java 17 and Gradle 8.5. The repository does not currently include a Gradle wrapper.
 
-## Limits
-- Not compiled or tested here. Expect to fix small build errors on first run.
-- No per-process CPU/RAM list (Android blocks that for normal apps); usage list is foreground time over 24 h.
-- GPU / SoC temperature depend on kernel access and may show N/A.
+## Setup and use
+1. Install and open DeX Monitor.
+2. Grant the **Appear on top** permission.
+3. Tap **Bật / áp dụng thanh DeX Monitor**.
+4. Connect to the DeX display. The overlay attempts to use the external display first.
+5. Tap the strip to expand details and drag it to reposition.
+6. Use **Đặt lại vị trí thanh** if the saved position is inconvenient.
+
+Usage Access is optional and enables foreground-usage summaries. Accessibility permission is optional and is required only for keyboard shortcuts.
+
+## Known limitations
+- A debug build is not a substitute for testing on the target Samsung device and One UI version.
+- Android may restrict CPU, GPU, thermal and per-app process data. Unsupported metrics are displayed as N/A.
+- App usage represents foreground time over the last 24 hours; it is not a live process list or per-app RAM report.
+- The floating strip is a separate overlay and cannot be embedded into Samsung's native DeX taskbar.
+- Actual display reconnect, scaling and positioning behavior must be verified on physical DeX hardware.
+
+## Project status
+Version 0.9.3. The current development work is on the `redesign` branch; do not merge it into `main` until the APK is built and tested on the target device.
