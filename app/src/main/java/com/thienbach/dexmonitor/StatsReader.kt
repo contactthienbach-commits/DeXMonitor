@@ -8,10 +8,12 @@ import android.net.TrafficStats
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 data class MonitorStats(
     val cpuPercent: Int?,
@@ -37,12 +39,15 @@ data class MonitorStats(
     val ramAvailMb: Long? = null,
     val cachedMb: Long? = null,
     val swapUsedMb: Long? = null,
-    val swapTotalMb: Long? = null
+    val swapTotalMb: Long? = null,
+    val cpuIsAppUsage: Boolean = false
 )
 
 /** Best-effort, permission-safe Android system metrics. Unreadable sysfs nodes remain N/A. */
 class StatsReader(private val context: Context) {
     private var previousCpu: Pair<Long, Long>? = null
+    private var previousAppCpuMs: Long? = null
+    private var previousAppWallMs: Long? = null
     private var previousRx = TrafficStats.getTotalRxBytes()
     private var previousTx = TrafficStats.getTotalTxBytes()
     private var previousAt = System.nanoTime()
@@ -50,7 +55,10 @@ class StatsReader(private val context: Context) {
     fun read(): MonitorStats {
         // CPU utilization must come from a time-delta counter. Clock frequency is
         // not utilization, so do not present a frequency ratio as a CPU percentage.
-        val cpu = readCpuPercent()
+        val systemCpu = readCpuPercent()
+        val appCpu = readAppCpuPercent()
+        val cpu = systemCpu ?: appCpu
+        val cpuIsAppUsage = systemCpu == null && appCpu != null
         val thermalLevel = readThermalLevel()
         val memory = context.getSystemService(ActivityManager::class.java).let { am ->
             val info = ActivityManager.MemoryInfo()
@@ -125,21 +133,47 @@ class StatsReader(private val context: Context) {
             ramAvailMb = memAvail,
             cachedMb = if (mem != null) (mem["Cached"] ?: 0L) + (mem["Buffers"] ?: 0L) else null,
             swapUsedMb = if (swapTotal != null && swapFree != null) swapTotal - swapFree else null,
-            swapTotalMb = swapTotal
+            swapTotalMb = swapTotal,
+            cpuIsAppUsage = cpuIsAppUsage
         )
     }
 
     private fun readCpuPercent(): Int? = try {
-        val parts = File("/proc/stat").bufferedReader().use { it.readLine().trim().split(Regex("\\s+")) }
-        val values = parts.drop(1).map { it.toLong() }
+        val line = File("/proc/stat").bufferedReader().use { reader ->
+            reader.lineSequence().firstOrNull { it.startsWith("cpu ") }
+        } ?: return null
+        val values = line.trim().split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
+        if (values.size < 4) return null
+        // guest and guest_nice are already included in user/nice; don't count them twice.
+        val total = values.take(8).sum()
         val idle = values[3] + (values.getOrNull(4) ?: 0L)
-        val total = values.sum()
         val old = previousCpu
         previousCpu = total to idle
         if (old == null) null else {
             val dt = total - old.first
             val di = idle - old.second
-            if (dt <= 0) null else (((dt - di).toDouble() / dt) * 100).toInt().coerceIn(0, 100)
+            if (dt <= 0L || di < 0L || di > dt) null
+            else (((dt - di).toDouble() / dt) * 100.0).roundToInt().coerceIn(0, 100)
+        }
+    } catch (_: Exception) { null }
+
+    /**
+     * Restricted Android kernels sometimes hide /proc/stat from ordinary apps.
+     * In that case report this app's own CPU use rather than inventing a device-wide figure.
+     * The UI labels this fallback explicitly as APP CPU.
+     */
+    private fun readAppCpuPercent(): Int? = try {
+        val nowWall = android.os.SystemClock.elapsedRealtime()
+        val nowCpu = Process.getElapsedCpuTime()
+        val oldWall = previousAppWallMs
+        val oldCpu = previousAppCpuMs
+        previousAppWallMs = nowWall
+        previousAppCpuMs = nowCpu
+        if (oldWall == null || oldCpu == null) null else {
+            val wallDelta = nowWall - oldWall
+            val cpuDelta = nowCpu - oldCpu
+            if (wallDelta <= 0L || cpuDelta < 0L) null
+            else ((cpuDelta.toDouble() / wallDelta.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
         }
     } catch (_: Exception) { null }
 
