@@ -115,7 +115,7 @@ class MonitorActivity : Activity() {
 
     private val mediaStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == MonitorService.ACTION_MEDIA_SESSION_CHANGED) renderMediaPlayer()
+            if (intent?.action == MediaSessionBridge.ACTION_MEDIA_SESSION_CHANGED) renderMediaPlayer()
         }
     }
 
@@ -149,7 +149,7 @@ class MonitorActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter(MonitorService.ACTION_MEDIA_SESSION_CHANGED)
+        val filter = IntentFilter(MediaSessionBridge.ACTION_MEDIA_SESSION_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(mediaStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
