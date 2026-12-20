@@ -56,11 +56,11 @@ object SoundProfileController {
         }
     }
 
-    fun select(context: Context, profile: String): Boolean {
+    fun select(context: Context, profile: String, automatic: Boolean = false): Boolean {
         val safe = if (profile in profiles) profile else STANDARD
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_PROFILE, safe).apply()
-        return apply(safe, automatic = false)
+        return apply(safe, automatic = automatic)
     }
 
 
