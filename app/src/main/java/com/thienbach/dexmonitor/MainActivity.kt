@@ -43,7 +43,7 @@ class MainActivity : Activity() {
             setPadding(28, 28, 28, 28)
         }
         root.addView(TextView(this).apply {
-            text = "DeX Monitor 0.9.2\n\nThanh giám sát nổi dành cho Samsung DeX. Cấp quyền Overlay rồi bật thanh."
+            text = "DeX Monitor 0.9.3\n\nThanh giám sát nổi dành cho Samsung DeX. Cấp quyền Overlay rồi bật thanh."
             textSize = 19f
             setPadding(0, 0, 0, 18)
         })
