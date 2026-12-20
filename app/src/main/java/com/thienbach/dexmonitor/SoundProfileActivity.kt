@@ -90,6 +90,22 @@ class SoundProfileActivity : Activity() {
         })
         eqPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         eq.addView(eqPanel)
+        eq.addView(TextView(this).apply {
+            text = "ĐẶT LẠI EQ · 0 dB"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(cyan)
+            setPadding(12, 12, 12, 12)
+            background = rounded(Color.rgb(27, 55, 81))
+            isClickable = true
+            setOnClickListener {
+                val zero = IntArray(5) { 0 }
+                sliders.forEach { it.progress = 15 }
+                SoundProfileController.applyCustom(this@SoundProfileActivity, zero)
+                buildPresets()
+                updateStatus()
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
         root.addView(eq, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
 
         status = label("", 12f, teal).apply { setPadding(2, 16, 2, 0) }
