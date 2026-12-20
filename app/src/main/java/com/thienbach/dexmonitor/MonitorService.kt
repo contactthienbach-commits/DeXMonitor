@@ -64,6 +64,7 @@ class MonitorService : Service() {
     private var eqPanel: LinearLayout? = null
     private var eqToggle: TextView? = null
     private val eqSeekBars = ArrayList<SeekBar>()
+    private val eqValueLabels = ArrayList<TextView>()
     private var mediaPlaying = false
     private var activeMediaPackage: String? = null
     private var params: WindowManager.LayoutParams? = null
@@ -584,16 +585,30 @@ class MonitorService : Service() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, dp(2), 0, dp(2))
             }
-            line.addView(TextView(ctx).apply {
+            val eqLabelRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            eqLabelRow.addView(TextView(ctx).apply {
                 text = label
                 textSize = 10f
                 setTextColor(Color.rgb(190, 202, 220))
-            })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val valueLabel = TextView(ctx).apply {
+                text = "0 dB"
+                textSize = 10f
+                setTextColor(Color.rgb(120, 190, 255))
+            }
+            eqLabelRow.addView(valueLabel)
+            eqValueLabels.add(valueLabel)
+            line.addView(eqLabelRow)
             val seek = SeekBar(ctx).apply {
                 max = 30
                 progress = 15
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) { }
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    eqValueLabels.getOrNull(eqSeekBars.indexOf(bar))?.text = "${progress - 15} dB"
+                }
                     override fun onStartTrackingTouch(bar: SeekBar?) { }
                     override fun onStopTrackingTouch(bar: SeekBar?) {
                         val levels = eqSeekBars.map { it.progress - 15 }.toIntArray()
@@ -612,6 +627,21 @@ class MonitorService : Service() {
             text = "−15 dB                         0 dB                         +15 dB"
             textSize = 9f
             setTextColor(Color.rgb(130, 145, 165))
+        })
+        equalizerPanel.addView(TextView(ctx).apply {
+            text = "ĐẶT LẠI EQ"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255, 190, 120))
+            setPadding(0, dp(8), 0, dp(5))
+            isClickable = true
+            setOnClickListener {
+                eqSeekBars.forEach { it.progress = 15 }
+                val automatic = SoundProfileController.isAutoEnabled(this@MonitorService) &&
+                    activeMediaPackage == SoundProfileController.YOUTUBE_PACKAGE
+                SoundProfileController.applyCustom(this@MonitorService, IntArray(5), automatic)
+                refreshMediaControls()
+            }
         })
         media.addView(equalizerPanel, LinearLayout.LayoutParams(-1, -2))
         eqPanel = equalizerPanel
@@ -659,6 +689,8 @@ class MonitorService : Service() {
         details.addView(appUsageValue)
         root.addView(details)
         detailRow = details
+        val existingController = MediaSessionBridge.activeController
+        if (existingController != null) showMediaControls(existingController.packageName)
         refreshMediaControls()
 
         root.setOnTouchListener { _, event -> handleDrag(event) }
@@ -935,7 +967,10 @@ class MonitorService : Service() {
 
     private fun loadEqSliders() {
         val levels = SoundProfileController.customLevels(this)
-        eqSeekBars.forEachIndexed { index, seek -> seek.progress = levels.getOrElse(index) { 0 } + 15 }
+        eqSeekBars.forEachIndexed { index, seek ->
+            seek.progress = levels.getOrElse(index) { 0 } + 15
+            eqValueLabels.getOrNull(index)?.text = "${seek.progress - 15} dB"
+        }
     }
 
     private fun updateMediaProgress(positionMs: Long) {
