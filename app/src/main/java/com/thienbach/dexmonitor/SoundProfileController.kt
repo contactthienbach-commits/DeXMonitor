@@ -20,11 +20,13 @@ object SoundProfileController {
     const val GAME = "game"
     const val CINEMA = "cinema"
     const val BALLAD = "ballad"
+    const val CUSTOM = "custom"
     const val YOUTUBE_PACKAGE = "com.google.android.youtube"
 
     private const val PREFS = "sound_profiles"
     private const val KEY_PROFILE = "profile"
     private const val KEY_AUTO = "auto_youtube"
+    private const val KEY_CUSTOM_LEVELS = "custom_levels"
 
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
@@ -49,18 +51,34 @@ object SoundProfileController {
         } else if (enabled) {
             val foreground = currentForegroundPackage(context)
             if (foreground == YOUTUBE_PACKAGE) {
-                apply(selected(context), automatic = true)
+                apply(context, selected(context), automatic = true)
             } else {
                 lastStatus = "Tự động đã bật. Sẽ áp dụng khi YouTube được mở."
             }
         }
     }
 
+    fun customLevels(context: Context): IntArray {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM_LEVELS, null)
+        val parsed = raw?.split(",")?.mapNotNull { it.toIntOrNull() }?.toIntArray()
+        return if (parsed?.size == 5) parsed else intArrayOf(0, 0, 0, 0, 0)
+    }
+
+    fun applyCustom(context: Context, levelsDb: IntArray, automatic: Boolean = false): Boolean {
+        val safe = IntArray(5) { index -> (levelsDb.getOrElse(index) { 0 }).coerceIn(-15, 15) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_CUSTOM_LEVELS, safe.joinToString(","))
+            .putString(KEY_PROFILE, CUSTOM)
+            .apply()
+        return apply(context, CUSTOM, automatic)
+    }
+
     fun select(context: Context, profile: String, automatic: Boolean = false): Boolean {
         val safe = if (profile in profiles) profile else STANDARD
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_PROFILE, safe).apply()
-        return apply(safe, automatic = automatic)
+        return apply(context, safe, automatic = automatic)
     }
 
 
@@ -112,14 +130,18 @@ object SoundProfileController {
     }
 
     @Synchronized
-    private fun apply(profile: String, automatic: Boolean): Boolean {
+    private fun apply(context: Context, profile: String, automatic: Boolean): Boolean {
         releaseEffects()
         autoApplied = false
         try {
             val eq = Equalizer(0, 0)
             equalizer = eq
             if (!eq.hasControl()) throw IllegalStateException("Android không cấp quyền điều khiển Equalizer.")
-            val curve = profiles[profile] ?: profiles.getValue(STANDARD)
+            val curve = if (profile == CUSTOM) {
+                customLevels(context).map { it * 100 }.toIntArray()
+            } else {
+                profiles[profile] ?: profiles.getValue(STANDARD)
+            }
             val bands = eq.numberOfBands.toInt()
             if (bands > 0) {
                 val range = eq.bandLevelRange
@@ -189,6 +211,7 @@ object SoundProfileController {
 
     val profileNames = linkedMapOf(
         STANDARD to "Standard",
+        CUSTOM to "Tùy chỉnh",
         SURROUND to "Âm thanh vòm",
         GAME to "Game",
         CINEMA to "Cinema",
