@@ -13,8 +13,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
 /**
- * Reads Android's active media sessions. It never reads notification text or content;
- * only the media session metadata and transport controls exposed by the player.
+ * Uses only the active MediaSession published by the player app.
+ * Controls are enabled only when that session advertises the matching action.
  */
 class MediaSessionBridge : NotificationListenerService() {
     private var callback: MediaController.Callback? = null
@@ -23,7 +23,6 @@ class MediaSessionBridge : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        refreshSessions()
         try {
             val manager = getSystemService(MediaSessionManager::class.java)
             val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -35,78 +34,86 @@ class MediaSessionBridge : NotificationListenerService() {
                 ComponentName(this, MediaSessionBridge::class.java),
                 Handler(Looper.getMainLooper())
             )
-        } catch (_: Exception) { }
+            refreshSessions()
+        } catch (_: Exception) {
+            refreshSessions()
+        }
     }
 
     override fun onListenerDisconnected() {
-        super.onListenerDisconnected()
         try {
             sessionsListener?.let {
-                getSystemService(MediaSessionManager::class.java)
-                    .removeOnActiveSessionsChangedListener(it)
+                getSystemService(MediaSessionManager::class.java).removeOnActiveSessionsChangedListener(it)
             }
         } catch (_: Exception) { }
         sessionsListener = null
+        unregisterActiveCallback()
         activeController = null
         broadcastState()
+        super.onListenerDisconnected()
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        refreshSessions()
-    }
-
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        refreshSessions()
-    }
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = refreshSessions()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = refreshSessions()
 
     private fun refreshSessions() {
         try {
-            val sessions = getSystemService(android.media.session.MediaSessionManager::class.java)
+            val sessions = getSystemService(MediaSessionManager::class.java)
                 .getActiveSessions(ComponentName(this, MediaSessionBridge::class.java))
             chooseController(sessions)
-        } catch (_: SecurityException) {
-            activeController = null
-            broadcastState()
         } catch (_: Exception) {
-            activeController = null
-            broadcastState()
+            chooseController(emptyList())
         }
+    }
+
+    private fun unregisterActiveCallback() {
+        try { callback?.let { callbackController?.unregisterCallback(it) } } catch (_: Exception) { }
+        callback = null
+        callbackController = null
     }
 
     private fun chooseController(controllers: List<MediaController>) {
         val selected = controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: controllers.firstOrNull {
+            it.playbackState?.state != PlaybackState.STATE_NONE
         } ?: controllers.firstOrNull()
-        activeController = selected
-        callback?.let { old -> try { callbackController?.unregisterCallback(old) } catch (_: Exception) { } }
-        callbackController = selected
-        callback = selected?.let {
-            object : MediaController.Callback() {
-                override fun onMetadataChanged(metadata: MediaMetadata?) = broadcastState()
-                override fun onPlaybackStateChanged(state: PlaybackState?) = broadcastState()
-                override fun onSessionDestroyed() {
-                    activeController = null
-                    broadcastState()
-                    refreshSessions()
-                }
-            }.also { cb -> try { it.registerCallback(cb) } catch (_: Exception) { } }
+
+        if (callbackController?.sessionToken != selected?.sessionToken) {
+            unregisterActiveCallback()
+            callbackController = selected
+            callback = selected?.let { controller ->
+                object : MediaController.Callback() {
+                    override fun onMetadataChanged(metadata: MediaMetadata?) = broadcastState()
+                    override fun onPlaybackStateChanged(state: PlaybackState?) = broadcastState()
+                    override fun onSessionDestroyed() {
+                        if (activeController?.sessionToken == controller.sessionToken) {
+                            activeController = null
+                        }
+                        refreshSessions()
+                    }
+                }.also { cb -> try { controller.registerCallback(cb, Handler(Looper.getMainLooper())) } catch (_: Exception) { } }
+            }
         }
+        activeController = selected
         broadcastState()
     }
 
     private fun broadcastState() {
         val controller = activeController
         val metadata = controller?.metadata
-        val state = controller?.playbackState?.state ?: PlaybackState.STATE_NONE
+        val state = controller?.playbackState
         sendBroadcast(Intent(MonitorService.ACTION_MEDIA_SESSION_CHANGED).apply {
             setPackage(packageName)
             putExtra(MonitorService.EXTRA_MEDIA_TITLE, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "")
-            putExtra(MonitorService.EXTRA_MEDIA_ARTIST, metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "")
-            putExtra(MonitorService.EXTRA_MEDIA_PLAYING, state == PlaybackState.STATE_PLAYING)
+            putExtra(MonitorService.EXTRA_MEDIA_ARTIST,
+                metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                    ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "")
+            putExtra(MonitorService.EXTRA_MEDIA_PLAYING, state?.state == PlaybackState.STATE_PLAYING)
             putExtra(MonitorService.EXTRA_MEDIA_PACKAGE, controller?.packageName ?: "")
             putExtra(MonitorService.EXTRA_MEDIA_DURATION, metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
-            putExtra(MonitorService.EXTRA_MEDIA_POSITION, controller?.playbackState?.position ?: 0L)
+            putExtra(MonitorService.EXTRA_MEDIA_POSITION, currentPosition())
+            putExtra(MonitorService.EXTRA_MEDIA_ACTIONS, state?.actions ?: 0L)
         })
     }
 
@@ -115,31 +122,58 @@ class MediaSessionBridge : NotificationListenerService() {
         var activeController: MediaController? = null
             private set
 
-        fun previous() {
-            try { activeController?.transportControls?.skipToPrevious() } catch (_: Exception) { }
+        private fun actions(): Long = activeController?.playbackState?.actions ?: 0L
+        fun canPlayPause(): Boolean = actions() and (
+            PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE
+        ) != 0L
+        fun canSkipPrevious(): Boolean = actions() and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
+        fun canSkipNext(): Boolean = actions() and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
+        fun canSeek(): Boolean = actions() and PlaybackState.ACTION_SEEK_TO != 0L
+
+        fun previous(): Boolean {
+            val c = activeController ?: return false
+            if (!canSkipPrevious()) return false
+            return try { c.transportControls.skipToPrevious(); true } catch (_: Exception) { false }
         }
 
-        fun playPause() {
-            val c = activeController ?: return
-            try {
-                if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
-                else c.transportControls.play()
-            } catch (_: Exception) { }
+        fun playPause(): Boolean {
+            val c = activeController ?: return false
+            val state = c.playbackState
+            val available = state?.actions ?: 0L
+            return try {
+                if (state?.state == PlaybackState.STATE_PLAYING) {
+                    if (available and PlaybackState.ACTION_PAUSE != 0L) c.transportControls.pause()
+                    else if (available and PlaybackState.ACTION_PLAY_PAUSE != 0L) c.transportControls.pause()
+                    else return false
+                } else {
+                    if (available and PlaybackState.ACTION_PLAY != 0L) c.transportControls.play()
+                    else if (available and PlaybackState.ACTION_PLAY_PAUSE != 0L) c.transportControls.play()
+                    else return false
+                }
+                true
+            } catch (_: Exception) { false }
         }
 
-        fun next() {
-            try { activeController?.transportControls?.skipToNext() } catch (_: Exception) { }
+        fun next(): Boolean {
+            val c = activeController ?: return false
+            if (!canSkipNext()) return false
+            return try { c.transportControls.skipToNext(); true } catch (_: Exception) { false }
         }
 
-        fun seekTo(positionMs: Long) {
-            try { activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L)) } catch (_: Exception) { }
+        fun seekTo(positionMs: Long): Boolean {
+            val c = activeController ?: return false
+            if (!canSeek()) return false
+            return try { c.transportControls.seekTo(positionMs.coerceAtLeast(0L)); true } catch (_: Exception) { false }
         }
 
         fun currentPosition(): Long {
-            val state = activeController?.playbackState ?: return 0L
+            val controller = activeController ?: return 0L
+            val state = controller.playbackState ?: return 0L
             val elapsed = (SystemClock.elapsedRealtime() - state.lastPositionUpdateTime).coerceAtLeast(0L)
-            val projected = state.position + (elapsed * state.playbackSpeed).toLong()
-            val duration = activeController?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: Long.MAX_VALUE
+            val projected = if (state.state == PlaybackState.STATE_PLAYING) {
+                state.position + (elapsed * state.playbackSpeed).toLong()
+            } else state.position
+            val duration = controller.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: Long.MAX_VALUE
             return projected.coerceIn(0L, duration.coerceAtLeast(0L))
         }
     }
