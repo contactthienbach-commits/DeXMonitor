@@ -138,24 +138,26 @@ class StatsReader(private val context: Context) {
         )
     }
 
-    private fun readCpuPercent(): Int? = try {
-        val line = File("/proc/stat").bufferedReader().use { reader ->
-            reader.lineSequence().firstOrNull { it.startsWith("cpu ") }
-        } ?: return null
-        val values = line.trim().split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
-        if (values.size < 4) return null
-        // guest and guest_nice are already included in user/nice; don't count them twice.
-        val total = values.take(8).sum()
-        val idle = values[3] + (values.getOrNull(4) ?: 0L)
-        val old = previousCpu
-        previousCpu = total to idle
-        if (old == null) null else {
-            val dt = total - old.first
-            val di = idle - old.second
-            if (dt <= 0L || di < 0L || di > dt) null
-            else (((dt - di).toDouble() / dt) * 100.0).roundToInt().coerceIn(0, 100)
-        }
-    } catch (_: Exception) { null }
+    private fun readCpuPercent(): Int? {
+        return try {
+            val line = File("/proc/stat").bufferedReader().use { reader ->
+                reader.lineSequence().firstOrNull { it.startsWith("cpu ") }
+            } ?: return null
+            val values = line.trim().split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
+            if (values.size < 4) return null
+            // guest and guest_nice are already included in user/nice; don't count them twice.
+            val total = values.take(8).sum()
+            val idle = values[3] + (values.getOrNull(4) ?: 0L)
+            val old = previousCpu
+            previousCpu = total to idle
+            if (old == null) null else {
+                val dt = total - old.first
+                val di = idle - old.second
+                if (dt <= 0L || di < 0L || di > dt) null
+                else (((dt - di).toDouble() / dt) * 100.0).roundToInt().coerceIn(0, 100)
+            }
+        } catch (_: Exception) { null }
+    }
 
     /**
      * Restricted Android kernels sometimes hide /proc/stat from ordinary apps.
