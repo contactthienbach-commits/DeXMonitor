@@ -44,33 +44,5 @@
             android:name=".MainActivity"
             android:exported="false"
             android:label="Cài đặt DeX Monitor" />
-
-        <service
-            android:name=".MonitorService"
-            android:enabled="true"
-            android:exported="false" />
-
-        <service
-            android:name=".MediaSessionBridge"
-            android:label="DeX Monitor – Điều khiển nhạc"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".HotkeyService"
-            android:label="DeX Monitor – Phím tắt"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/hotkey_service" />
-        </service>
     </application>
 </manifest>
