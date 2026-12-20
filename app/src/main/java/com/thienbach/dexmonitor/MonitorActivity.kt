@@ -196,7 +196,7 @@ class MonitorActivity : Activity() {
 
         // gauges
         val cpuP = s.cpuPercent
-        val cpuText = if (cpuP != null) "$approx$cpuP%" else "N/A"
+        val cpuText = when { cpuP == null -> "N/A"; s.cpuIsAppUsage -> "APP $cpuP%"; else -> "$approx$cpuP%" }
         cpuGauge.set((cpuP ?: 0) / 100f, loadColor(cpuP ?: 0, BLUE), cpuText, "CPU")
         cpuCaption.text = when {
             s.cpuIsAppUsage -> "riêng DeX Monitor"
@@ -764,7 +764,10 @@ class MonitorActivity : Activity() {
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(14), dp(12), dp(14), dp(12))
-        background = roundRect(CARD, 20, STROKE)
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(29, 49, 73), Color.rgb(17, 31, 49))).apply {
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(1), STROKE)
+        }
     }
 
     private fun sectionTitle(label: String): TextView = TextView(this).apply {
@@ -1164,7 +1167,7 @@ class MonitorActivity : Activity() {
         full.addView(storageCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         full.addView(TextView(this).apply {
-            text = "DeX Monitor 0.9.4 · rê chuột vào vòng đo hoặc ô mạng để xem thêm"
+            text = "DeX Monitor 0.9.5 · SYSTEM OVERVIEW · LIVE"
             textSize = 9.5f
             setTextColor(DIM)
             gravity = Gravity.CENTER
