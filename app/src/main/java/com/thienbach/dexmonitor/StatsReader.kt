@@ -48,8 +48,10 @@ class StatsReader(private val context: Context) {
     private var previousAt = System.nanoTime()
 
     fun read(): MonitorStats {
-        val rawCpu = readCpuPercent()
-        val cpu = rawCpu ?: estimateCpuFromFrequency()
+        // CPU utilization must come from a time-delta counter. Clock frequency is
+        // not utilization, so do not present a frequency ratio as a CPU percentage.
+        val cpu = readCpuPercent()
+        val thermalLevel = readThermalLevel()
         val memory = context.getSystemService(ActivityManager::class.java).let { am ->
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)
@@ -112,13 +114,13 @@ class StatsReader(private val context: Context) {
             currentMa = current,
             downMbps = down,
             upMbps = up,
-            thermal = thermalLabel(readThermalLevel()),
+            thermal = thermalLabel(thermalLevel),
             gpu = gpu.name,
             gpuMhz = gpu.mhz,
             gpuLoadPercent = gpu.load,
             powerW = watts,
-            cpuEstimated = rawCpu == null && cpu != null,
-            thermalLevel = readThermalLevel(),
+            cpuEstimated = false,
+            thermalLevel = thermalLevel,
             charging = chargingLabel,
             ramAvailMb = memAvail,
             cachedMb = if (mem != null) (mem["Cached"] ?: 0L) + (mem["Buffers"] ?: 0L) else null,
@@ -157,20 +159,6 @@ class StatsReader(private val context: Context) {
         } catch (_: Exception) {
             null
         }
-    }
-
-    /** Fallback when /proc/stat is blocked (Android 8+): average of current/max core frequency. Approximate. */
-    private fun estimateCpuFromFrequency(): Int? {
-        return try {
-            val ratios = ArrayList<Double>()
-            for (core in 0..15) {
-                val base = "/sys/devices/system/cpu/cpu$core/cpufreq"
-                val cur = readLongOrNull(File("$base/scaling_cur_freq")) ?: readLongOrNull(File("$base/cpuinfo_cur_freq"))
-                val max = readLongOrNull(File("$base/cpuinfo_max_freq")) ?: readLongOrNull(File("$base/scaling_max_freq"))
-                if (cur != null && max != null && max > 0L) ratios.add(cur.toDouble() / max.toDouble())
-            }
-            if (ratios.isEmpty()) null else (ratios.average() * 100.0).toInt().coerceIn(0, 100)
-        } catch (_: Exception) { null }
     }
 
     private fun readLongOrNull(file: File): Long? =
