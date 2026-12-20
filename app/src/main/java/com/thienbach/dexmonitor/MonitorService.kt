@@ -48,6 +48,11 @@ class MonitorService : Service() {
 
     private var panel: LinearLayout? = null
     private var detailRow: LinearLayout? = null
+    private var mediaControls: LinearLayout? = null
+    private var mediaAppLabel: TextView? = null
+    private var mediaAutoLabel: TextView? = null
+    private var mediaStatus: TextView? = null
+    private var activeMediaPackage: String? = null
     private var params: WindowManager.LayoutParams? = null
     private var expanded = false
     private var collapseTask: Runnable? = null
@@ -88,6 +93,13 @@ class MonitorService : Service() {
                 if (changed) removeOverlay()
             }
             scheduleDisplayStateCheck()
+        }
+    }
+
+    private val mediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val packageName = intent?.getStringExtra(EXTRA_MEDIA_PACKAGE)
+            showMediaControls(packageName)
         }
     }
 
@@ -149,6 +161,13 @@ class MonitorService : Service() {
         createNotificationChannel()
         startForeground(41, buildNotification())
         registerDisplayMonitoring()
+        val mediaFilter = IntentFilter(ACTION_MEDIA_APP_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(mediaReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(mediaReceiver, mediaFilter)
+        }
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
@@ -362,6 +381,82 @@ class MonitorService : Service() {
         }
         root.addView(networkValue, LinearLayout.LayoutParams(-1, -2))
 
+        val media = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(9), 0, dp(3))
+            visibility = View.GONE
+        }
+        val mediaHeader = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        mediaAppLabel = TextView(ctx).apply {
+            text = "ĐANG PHÁT"
+            textSize = 11f
+            setTextColor(Color.rgb(120, 220, 200))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        mediaHeader.addView(mediaAppLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        mediaAutoLabel = TextView(ctx).apply {
+            textSize = 11f
+            setTextColor(Color.rgb(255, 214, 102))
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(Color.rgb(43, 49, 61))
+            }
+            isClickable = true
+            setOnClickListener {
+                val enabled = !SoundProfileController.isAutoEnabled(this@MonitorService)
+                SoundProfileController.setAutoEnabled(this@MonitorService, enabled)
+                refreshMediaControls()
+            }
+        }
+        mediaHeader.addView(mediaAutoLabel)
+        media.addView(mediaHeader, LinearLayout.LayoutParams(-1, -2))
+
+        val profileRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, 0)
+        }
+        val shortNames = mapOf(
+            SoundProfileController.STANDARD to "Standard",
+            SoundProfileController.SURROUND to "Vòm",
+            SoundProfileController.GAME to "Game",
+            SoundProfileController.CINEMA to "Cinema",
+            SoundProfileController.BALLAD to "Ballad"
+        )
+        SoundProfileController.profileNames.forEach { (key, _) ->
+            val chip = TextView(ctx).apply {
+                text = shortNames[key] ?: key
+                textSize = 10f
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextColor(Color.rgb(225, 232, 244))
+                setPadding(dp(5), dp(8), dp(5), dp(8))
+                isClickable = true
+                setOnClickListener {
+                    SoundProfileController.select(this@MonitorService, key)
+                    refreshMediaControls()
+                }
+            }
+            profileRow.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (key != SoundProfileController.STANDARD) leftMargin = dp(4)
+            })
+        }
+        media.addView(profileRow, LinearLayout.LayoutParams(-1, -2))
+        mediaStatus = TextView(ctx).apply {
+            textSize = 10f
+            setTextColor(Color.rgb(155, 165, 180))
+            setPadding(0, dp(4), 0, 0)
+            maxLines = 1
+        }
+        media.addView(mediaStatus)
+        root.addView(media, LinearLayout.LayoutParams(-1, -2))
+        mediaControls = media
+
         val details = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -386,6 +481,7 @@ class MonitorService : Service() {
         details.addView(appUsageValue)
         root.addView(details)
         detailRow = details
+        refreshMediaControls()
 
         root.setOnTouchListener { _, event -> handleDrag(event) }
         return root
@@ -421,6 +517,10 @@ class MonitorService : Service() {
         presentation = null
         panel = null
         detailRow = null
+        mediaControls = null
+        mediaAppLabel = null
+        mediaAutoLabel = null
+        mediaStatus = null
         params = null
         wm = null
     }
@@ -597,6 +697,52 @@ class MonitorService : Service() {
 
     private fun dp(v: Int) = (v * density).roundToInt()
 
+    private fun showMediaControls(packageName: String?) {
+        activeMediaPackage = packageName
+        val supported = packageName in MEDIA_PACKAGES
+        mediaControls?.visibility = if (supported) View.VISIBLE else View.GONE
+        if (supported) refreshMediaControls()
+    }
+
+    private fun refreshMediaControls() {
+        val packageName = activeMediaPackage
+        val appName = when (packageName) {
+            SoundProfileController.YOUTUBE_PACKAGE -> "YOUTUBE"
+            "com.spotify.music" -> "SPOTIFY"
+            "com.sec.android.app.music" -> "SAMSUNG MUSIC"
+            "com.google.android.music" -> "YOUTUBE MUSIC"
+            "com.google.android.youtube music" -> "YOUTUBE MUSIC"
+            "com.vanced.android.youtube", "app.revanced.android.youtube" -> "YOUTUBE"
+            "org.videolan.vlc" -> "VLC"
+            "com.soundcloud.android" -> "SOUNDCLOUD"
+            "com.apple.android.music" -> "APPLE MUSIC"
+            "deezer.android.app" -> "DEEZER"
+            "com.amazon.mp3" -> "AMAZON MUSIC"
+            else -> "TRÌNH PHÁT NHẠC"
+        }
+        mediaAppLabel?.text = "♫  $appName"
+        val selected = SoundProfileController.selected(this)
+        val labels = listOf("Standard", "Vòm", "Game", "Cinema", "Ballad")
+        val keys = SoundProfileController.profileNames.keys.toList()
+        val row = mediaControls?.getChildAt(1) as? LinearLayout
+        if (row != null) {
+            keys.forEachIndexed { index, key ->
+                val chip = row.getChildAt(index) as? TextView ?: return@forEachIndexed
+                val active = key == selected
+                chip.text = (if (active) "✓ " else "") + labels[index]
+                chip.setTextColor(if (active) Color.WHITE else Color.rgb(190, 200, 216))
+                chip.background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(if (active) Color.rgb(43, 91, 126) else Color.rgb(30, 39, 54))
+                    setStroke(dp(1), if (active) Color.rgb(86, 166, 220) else Color.rgb(57, 68, 86))
+                }
+            }
+        }
+        val auto = SoundProfileController.isAutoEnabled(this)
+        mediaAutoLabel?.text = if (auto) "TỰ ĐỘNG: BẬT" else "TỰ ĐỘNG: TẮT"
+        mediaStatus?.text = SoundProfileController.lastStatus
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(displayStateCheck)
         removeOverlay()
@@ -605,6 +751,7 @@ class MonitorService : Service() {
             displayListenerRegistered = false
         }
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) { }
+        try { unregisterReceiver(mediaReceiver) } catch (_: Exception) { }
         super.onDestroy()
     }
 
@@ -614,5 +761,13 @@ class MonitorService : Service() {
         const val ACTION_STOP = "com.thienbach.dexmonitor.STOP"
         const val ACTION_CLEAN = "com.thienbach.dexmonitor.CLEAN"
         const val ACTION_REFRESH = "com.thienbach.dexmonitor.REFRESH"
+        const val ACTION_MEDIA_APP_CHANGED = "com.thienbach.dexmonitor.MEDIA_APP_CHANGED"
+        const val EXTRA_MEDIA_PACKAGE = "media_package"
+        private val MEDIA_PACKAGES = setOf(
+            "com.google.android.youtube", "com.spotify.music", "com.sec.android.app.music",
+            "com.google.android.apps.youtube.music", "com.vanced.android.youtube",
+            "app.revanced.android.youtube", "org.videolan.vlc", "com.soundcloud.android",
+            "com.apple.android.music", "deezer.android.app", "com.amazon.mp3"
+        )
     }
 }
