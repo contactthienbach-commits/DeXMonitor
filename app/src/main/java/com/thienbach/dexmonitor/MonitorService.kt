@@ -152,6 +152,10 @@ class MonitorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_REFRESH) {
+            removeOverlay()
+            scheduleDisplayStateCheck()
+        }
         return START_STICKY
     }
 
@@ -579,5 +583,6 @@ class MonitorService : Service() {
     companion object {
         const val ACTION_STOP = "com.thienbach.dexmonitor.STOP"
         const val ACTION_CLEAN = "com.thienbach.dexmonitor.CLEAN"
+        const val ACTION_REFRESH = "com.thienbach.dexmonitor.REFRESH"
     }
 }
