@@ -607,7 +607,7 @@ class MonitorService : Service() {
                 progress = 15
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    eqValueLabels.getOrNull(eqSeekBars.indexOf(bar))?.text = "${progress - 15} dB"
+                    bar?.let { eqValueLabels.getOrNull(eqSeekBars.indexOf(it))?.text = "${progress - 15} dB" }
                 }
                     override fun onStartTrackingTouch(bar: SeekBar?) { }
                     override fun onStopTrackingTouch(bar: SeekBar?) {
