@@ -811,6 +811,24 @@ class MonitorActivity : Activity() {
         statusCol.addView(statusText)
         statusCol.addView(statusSub)
         header.addView(statusCol, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        val settings = TextView(this).apply {
+            text = "⚙"
+            textSize = 19f
+            setTextColor(MUTED)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            contentDescription = "Cài đặt DeX Monitor"
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                try {
+                    startActivity(Intent(this@MonitorActivity, MainActivity::class.java))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MonitorActivity, "Không mở được cài đặt", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        header.addView(settings)
         val clean = TextView(this).apply {
             text = "🧹 Dọn"
             textSize = 12.5f
