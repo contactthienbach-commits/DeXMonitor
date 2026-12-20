@@ -42,5 +42,15 @@
             android:name=".MainActivity"
             android:exported="false"
             android:label="Cài đặt DeX Monitor" />
+
+        <service
+            android:name=".MediaSessionBridge"
+            android:label="DeX Monitor – Điều khiển nhạc"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
