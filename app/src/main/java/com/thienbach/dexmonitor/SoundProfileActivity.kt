@@ -2,6 +2,8 @@ package com.thienbach.dexmonitor
 
 import android.app.Activity
 import android.os.Bundle
+import android.provider.Settings
+import android.content.Intent
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -40,6 +42,20 @@ class SoundProfileActivity : Activity() {
             }
         }
         root.addView(autoSwitch)
+        root.addView(TextView(this).apply {
+            text = "Để tự động nhận biết YouTube, bật dịch vụ Trợ năng DeX Monitor – Phím tắt. Usage Access hỗ trợ kiểm tra YouTube nếu bật tự động khi YouTube đã mở sẵn."
+            textSize = 11f
+            setTextColor(0xFF9AA8BC.toInt())
+            setPadding(0, 8, 0, 8)
+        })
+        root.addView(android.widget.Button(this).apply {
+            text = "Mở cài đặt Trợ năng"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
+        root.addView(android.widget.Button(this).apply {
+            text = "Mở cài đặt Usage Access"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
         root.addView(TextView(this).apply {
             text = "CHẾ ĐỘ ÂM THANH"
             textSize = 11f
