@@ -727,8 +727,8 @@ class MonitorActivity : Activity() {
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-        background = roundRect(CARD, 14, STROKE)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = roundRect(CARD, 20, STROKE)
     }
 
     private fun sectionTitle(label: String): TextView = TextView(this).apply {
@@ -771,7 +771,7 @@ class MonitorActivity : Activity() {
     private fun buildUi(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(10))
+            setPadding(dp(14), dp(12), dp(14), dp(14))
         }
 
         // mini bar (only in a short window)
@@ -944,7 +944,7 @@ class MonitorActivity : Activity() {
         full.addView(storageCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         full.addView(TextView(this).apply {
-            text = "DeX Monitor 0.9.3 · rê chuột vào vòng đo hoặc ô mạng để xem thêm"
+            text = "DeX Monitor 0.9.4 · rê chuột vào vòng đo hoặc ô mạng để xem thêm"
             textSize = 9.5f
             setTextColor(DIM)
             gravity = Gravity.CENTER
@@ -981,21 +981,23 @@ class MonitorActivity : Activity() {
     }
 
     companion object {
-        private val BG1 = Color.rgb(9, 13, 24)
-        private val BG2 = Color.rgb(15, 22, 36)
-        private val CARD = Color.rgb(20, 27, 43)
-        private val CARD_HI = Color.rgb(27, 37, 60)
-        private val STROKE = Color.rgb(31, 42, 61)
-        private val TEXT = Color.rgb(236, 240, 247)
-        private val MUTED = Color.rgb(142, 154, 175)
-        private val DIM = Color.rgb(96, 106, 124)
-        private val BLUE = Color.rgb(105, 180, 255)
-        private val PURPLE = Color.rgb(190, 160, 255)
-        private val GREEN = Color.rgb(110, 220, 150)
-        private val GREEN_DIM = Color.argb(150, 110, 220, 150)
-        private val TEAL = Color.rgb(120, 220, 200)
-        private val YELLOW = Color.rgb(255, 214, 102)
-        private val AMBER = Color.rgb(255, 176, 74)
-        private val RED = Color.rgb(255, 99, 99)
+        // HyperOS-inspired midnight glass palette with cool cyan and soft violet accents.
+        private val BG1 = Color.rgb(7, 15, 27)
+        private val BG2 = Color.rgb(15, 29, 47)
+        private val CARD = Color.rgb(22, 37, 57)
+        private val CARD_HI = Color.rgb(31, 51, 75)
+        private val STROKE = Color.rgb(48, 72, 98)
+        private val TEXT = Color.rgb(239, 246, 253)
+        private val MUTED = Color.rgb(154, 176, 198)
+        private val DIM = Color.rgb(104, 127, 151)
+        private val BLUE = Color.rgb(75, 197, 255)
+        private val PURPLE = Color.rgb(183, 154, 255)
+        private val GREEN = Color.rgb(92, 226, 185)
+        private val GREEN_DIM = Color.argb(150, 92, 226, 185)
+        private val TEAL = Color.rgb(82, 224, 215)
+        private val YELLOW = Color.rgb(255, 220, 125)
+        private val AMBER = Color.rgb(255, 177, 104)
+        private val RED = Color.rgb(255, 105, 119)
     }
+}
 }
