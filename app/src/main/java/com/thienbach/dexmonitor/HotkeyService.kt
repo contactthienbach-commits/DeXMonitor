@@ -10,18 +10,23 @@ import android.view.accessibility.AccessibilityEvent
  * It does not retrieve window content or record screen text.
  */
 class HotkeyService : AccessibilityService() {
+    private var lastForegroundPackage: String? = null
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val packageName = event?.packageName?.toString()
-        if (packageName != null) {
+        val packageName = event?.packageName?.toString() ?: return
+        if (packageName != lastForegroundPackage) {
+            lastForegroundPackage = packageName
             SoundProfileController.onForegroundPackage(this, packageName)
         }
     }
 
     override fun onInterrupt() {
+        lastForegroundPackage = null
         SoundProfileController.disable()
     }
 
     override fun onDestroy() {
+        lastForegroundPackage = null
         SoundProfileController.disable()
         super.onDestroy()
     }
