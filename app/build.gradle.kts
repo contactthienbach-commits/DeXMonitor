@@ -11,8 +11,8 @@ android {
         applicationId = "com.thienbach.dexmonitor"
         minSdk = 26
         targetSdk = 33
-        versionCode = 10
-        versionName = "0.9.1"
+        versionCode = 11
+        versionName = "0.9.3"
     }
 
     compileOptions {
