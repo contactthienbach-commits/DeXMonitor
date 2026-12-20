@@ -438,7 +438,12 @@ class MonitorService : Service() {
                 setPadding(dp(5), dp(8), dp(5), dp(8))
                 isClickable = true
                 setOnClickListener {
-                    SoundProfileController.select(this@MonitorService, key)
+                    SoundProfileController.select(
+                        this@MonitorService,
+                        key,
+                        automatic = SoundProfileController.isAutoEnabled(this@MonitorService) &&
+                            activeMediaPackage == SoundProfileController.YOUTUBE_PACKAGE
+                    )
                     refreshMediaControls()
                 }
             }
