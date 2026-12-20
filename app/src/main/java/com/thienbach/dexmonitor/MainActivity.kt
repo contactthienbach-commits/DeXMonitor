@@ -18,6 +18,23 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("monitor", MODE_PRIVATE) }
+    private var startAfterOverlayGrant = false
+
+    private fun startMonitorService() {
+        if (!Settings.canDrawOverlays(this)) return
+        stopService(Intent(this, MonitorService::class.java))
+        val intent = Intent(this, MonitorService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+        else startService(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (startAfterOverlayGrant && Settings.canDrawOverlays(this)) {
+            startAfterOverlayGrant = false
+            startMonitorService()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,11 +96,10 @@ class MainActivity : Activity() {
             text = "3. Bật / áp dụng thanh DeX Monitor"
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    startAfterOverlayGrant = true
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 } else {
-                    stopService(Intent(this@MainActivity, MonitorService::class.java))
-                    val i = Intent(this@MainActivity, MonitorService::class.java)
-                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                    startMonitorService()
                 }
             }
         })
@@ -100,9 +116,7 @@ class MainActivity : Activity() {
             text = "5. Đặt lại vị trí thanh"
             setOnClickListener {
                 prefs.edit().remove("pos_x").remove("pos_y").apply()
-                stopService(Intent(this@MainActivity, MonitorService::class.java))
-                val i = Intent(this@MainActivity, MonitorService::class.java)
-                if (Settings.canDrawOverlays(this@MainActivity)) startForegroundService(i)
+                if (Settings.canDrawOverlays(this@MainActivity)) startMonitorService()
             }
         })
         root.addView(Button(this).apply {
