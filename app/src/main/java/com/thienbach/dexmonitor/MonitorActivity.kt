@@ -936,7 +936,7 @@ class MonitorActivity : Activity() {
         full.addView(storageCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         full.addView(TextView(this).apply {
-            text = "DeX Monitor 0.12 · rê chuột vào vòng đo hoặc ô mạng để xem thêm"
+            text = "DeX Monitor 0.9.3 · rê chuột vào vòng đo hoặc ô mạng để xem thêm"
             textSize = 9.5f
             setTextColor(DIM)
             gravity = Gravity.CENTER
